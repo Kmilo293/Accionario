@@ -1,0 +1,47 @@
+declare module '*.png' {
+  const value: string;
+  export default value;
+}
+
+declare module '*.svg' {
+  const value: string;
+  export default value;
+}
+
+export interface IAccionarioAPI {
+  acciones: {
+    obtenerTodas: () => Promise<any[]>;
+    obtenerPorId: (id: number) => Promise<any>;
+    obtenerHistorialPrecios: (data: { accionId: number; dias?: number }) => Promise<any[]>;
+    crear: (data: any) => Promise<any>;
+    actualizarPrecio: (data: any) => Promise<any>;
+  };
+  usuarios: {
+    obtenerTodos: () => Promise<any[]>;
+    crear: (nombre: string) => Promise<any>;
+  };
+  inventario: {
+    obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
+  };
+  transacciones: {
+    obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
+    registrar: (input: any) => Promise<any>;
+  };
+  monedas: {
+    obtenerTodas: () => Promise<any[]>;
+    obtenerTasas: () => Promise<any[]>;
+    registrarTasa: (data: any) => Promise<any>;
+  };
+  tarifas: {
+    obtenerPerfilesPorUsuario: (usuarioId: number) => Promise<any[]>;
+    crearPerfil: (data: any) => Promise<any>;
+    agregarRegla: (data: any) => Promise<any>;
+    eliminarRegla: (id: number) => Promise<any>;
+  };
+}
+
+declare global {
+  interface Window {
+    api: IAccionarioAPI;
+  }
+}

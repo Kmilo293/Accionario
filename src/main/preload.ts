@@ -1,0 +1,33 @@
+import { contextBridge, ipcRenderer } from 'electron';
+
+contextBridge.exposeInMainWorld('api', {
+  acciones: {
+    obtenerTodas: () => ipcRenderer.invoke('acciones:obtenerTodas'),
+    obtenerPorId: (id: number) => ipcRenderer.invoke('acciones:obtenerPorId', id),
+    obtenerHistorialPrecios: (data: { accionId: number; dias?: number }) => ipcRenderer.invoke('acciones:obtenerHistorialPrecios', data),
+    crear: (data: any) => ipcRenderer.invoke('acciones:crear', data),
+    actualizarPrecio: (data: any) => ipcRenderer.invoke('acciones:actualizarPrecio', data)
+  },
+  usuarios: {
+    obtenerTodos: () => ipcRenderer.invoke('usuarios:obtenerTodos'),
+    crear: (nombre: string) => ipcRenderer.invoke('usuarios:crear', nombre)
+  },
+  inventario: {
+    obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerPorUsuario', usuarioId)
+  },
+  transacciones: {
+    obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('transacciones:obtenerPorUsuario', usuarioId),
+    registrar: (input: any) => ipcRenderer.invoke('transacciones:registrar', input)
+  },
+  monedas: {
+    obtenerTodas: () => ipcRenderer.invoke('monedas:obtenerTodas'),
+    obtenerTasas: () => ipcRenderer.invoke('monedas:obtenerTasas'),
+    registrarTasa: (data: any) => ipcRenderer.invoke('monedas:registrarTasa', data)
+  },
+  tarifas: {
+    obtenerPerfilesPorUsuario: (usuarioId: number) => ipcRenderer.invoke('tarifas:obtenerPerfilesPorUsuario', usuarioId),
+    crearPerfil: (data: any) => ipcRenderer.invoke('tarifas:crearPerfil', data),
+    agregarRegla: (data: any) => ipcRenderer.invoke('tarifas:agregarRegla', data),
+    eliminarRegla: (id: number) => ipcRenderer.invoke('tarifas:eliminarRegla', id)
+  }
+});

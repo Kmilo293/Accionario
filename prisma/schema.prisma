@@ -1,0 +1,159 @@
+datasource db {
+  provider = "sqlite"
+  url      = "file:../db/AccionarioDB"
+}
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+model Usuario {
+  id              Int             @id @default(autoincrement())
+  nombre          String
+  perfilesTarifas PerfilTarifa[]
+  inventarios     Inventario[]
+  transacciones   Transaccion[]
+
+  @@map("usuarios")
+}
+
+model Moneda {
+  id                      Int               @id @default(autoincrement())
+  moneda                  String?
+  acciones                Accion[]
+  tasasOrigen             TasaCambio[]      @relation("MonedaOrigen")
+  tasasDestino            TasaCambio[]      @relation("MonedaDestino")
+  inventarios             Inventario[]
+  transacciones           Transaccion[]
+  dividendos              Dividendo[]
+  historialPrecios        HistorialPrecio[]
+
+  @@map("monedas")
+}
+
+model Accion {
+  id               Int               @id @default(autoincrement())
+  simbolo          String
+  nombre           String
+  sector           String
+  descripcion      String
+  monedaId         Int               @map("moneda_id")
+  moneda           Moneda            @relation(fields: [monedaId], references: [id])
+  inventarios      Inventario[]
+  transacciones    Transaccion[]
+  dividendos       Dividendo[]
+  historialPrecios HistorialPrecio[]
+
+  @@map("acciones")
+}
+
+model TasaCambio {
+  id              Int    @id @default(autoincrement())
+  fecha           String
+  monedaOrigenId  Int    @map("moneda_origen_id")
+  monedaDestinoId Int    @map("moneda_destino_id")
+  tasa            Float
+
+  monedaOrigen  Moneda @relation("MonedaOrigen", fields: [monedaOrigenId], references: [id])
+  monedaDestino Moneda @relation("MonedaDestino", fields: [monedaDestinoId], references: [id])
+
+  @@map("tasas_cambio")
+}
+
+model PerfilTarifa {
+  id                  Int                   @id @default(autoincrement())
+  usuarioId           Int                   @map("usuario_id")
+  nombre              String
+  usuario             Usuario               @relation(fields: [usuarioId], references: [id])
+  configuraciones     ConfiguracionTarifa[]
+
+  @@map("perfiles_tarifas")
+}
+
+model ConfiguracionTarifa {
+  id           Int                   @id @default(autoincrement())
+  perfilId     Int                   @map("perfil_id")
+  tarifaBaseId Int?                  @map("tarifa_base_id")
+  nombre       String
+  tipoCalculo  String                @map("tipo_calculo")
+  valor        Float
+  aplicaA      String                @default("AMBOS") @map("aplica_a")
+
+  perfil       PerfilTarifa          @relation(fields: [perfilId], references: [id])
+  tarifaBase   ConfiguracionTarifa?  @relation("TarifaBaseRel", fields: [tarifaBaseId], references: [id])
+  tarifasHijas ConfiguracionTarifa[] @relation("TarifaBaseRel")
+  adicionales  Adicional[]
+
+  @@map("configuracion_tarifas")
+}
+
+model Inventario {
+  id                   Int     @id @default(autoincrement())
+  cantidad             Int
+  accionId             Int     @map("accion_id")
+  usuarioId            Int     @map("usuario_id")
+  precioCompraPromedio Float   @map("precio_compra_promedio")
+  monedaId             Int     @map("moneda_id")
+
+  accion  Accion  @relation(fields: [accionId], references: [id])
+  usuario Usuario @relation(fields: [usuarioId], references: [id])
+  moneda  Moneda  @relation(fields: [monedaId], references: [id])
+
+  @@map("inventario")
+}
+
+model Transaccion {
+  id             Int         @id @default(autoincrement())
+  accionId       Int         @map("accion_id")
+  tipo           String      // 'COMPRA' | 'VENTA'
+  fecha          String
+  cantidad       Int
+  precioUnitario Float       @map("precio_unitario")
+  monedaId       Int         @map("moneda_id")
+  usuarioId      Int         @map("usuario_id")
+
+  accion      Accion      @relation(fields: [accionId], references: [id])
+  moneda      Moneda      @relation(fields: [monedaId], references: [id])
+  usuario     Usuario     @relation(fields: [usuarioId], references: [id])
+  adicionales Adicional[]
+
+  @@map("transacciones")
+}
+
+model Dividendo {
+  id         Int    @id @default(autoincrement())
+  accionId   Int    @map("accion_id")
+  fecha      String
+  monedaId   Int    @map("moneda_id")
+  montoTotal Float  @map("monto_total")
+
+  accion Accion @relation(fields: [accionId], references: [id])
+  moneda Moneda @relation(fields: [monedaId], references: [id])
+
+  @@map("dividendos")
+}
+
+model HistorialPrecio {
+  id           Int    @id @default(autoincrement())
+  accionId     Int    @map("accion_id")
+  fecha        String
+  precioCierre Float  @map("precio_cierre")
+  monedaId     Int    @map("moneda_id")
+
+  accion Accion @relation(fields: [accionId], references: [id])
+  moneda Moneda @relation(fields: [monedaId], references: [id])
+
+  @@map("historial_precios")
+}
+
+model Adicional {
+  id             Int   @id @default(autoincrement())
+  transaccionId  Int   @map("transaccion_id")
+  tarifaId       Int   @map("tarifa_id")
+  montoCalculado Float @map("monto_calculado")
+
+  transaccion Transaccion         @relation(fields: [transaccionId], references: [id])
+  tarifa      ConfiguracionTarifa @relation(fields: [tarifaId], references: [id])
+
+  @@map("adicionales")
+}
