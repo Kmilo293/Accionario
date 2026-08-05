@@ -68,7 +68,7 @@ export const InicioUsuariosView: React.FC<InicioUsuariosViewProps> = ({ onSelecc
 
         {/* Formulario Crear Usuario */}
         <form onSubmit={handleCrearUsuario} className="space-y-2">
-          <label className="block text-[10px] font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1">
+          <label className="text-[10px] font-semibold uppercase tracking-wider text-emerald-400 flex items-center gap-1">
             <UserPlus size={13} /> Registrar Inversionista
           </label>
           <div className="flex gap-2">

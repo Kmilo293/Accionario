@@ -1,10 +1,23 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers, RefreshCw, Building2, TrendingUp, Plus, X, DollarSign, ArrowLeftRight, FileText } from 'lucide-react';
+import { Layers, RefreshCw, Building2, TrendingUp, Plus, X, DollarSign, ArrowLeftRight, FileText, Coins } from 'lucide-react';
 
 interface InventarioViewProps {
   usuarioId: number;
 }
+
+const fechaHoy = () => {
+  const d = new Date();
+  const mes = String(d.getMonth() + 1).padStart(2, '0');
+  const dia = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mes}-${dia}`;
+};
+
+const formatearFecha = (f: string) => {
+  const [y, m, d] = f.split('-').map(Number);
+  if (!y || !m || !d) return f;
+  return new Date(y, m - 1, d).toLocaleDateString('es-VE');
+};
 
 export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => {
   const [inventario, setInventario] = useState<any[]>([]);
@@ -16,7 +29,9 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
   const [formAccionId, setFormAccionId] = useState<number | ''>('');
   const [formCantidad, setFormCantidad] = useState('');
   const [formPrecio, setFormPrecio] = useState('');
-  const [formFecha, setFormFecha] = useState(new Date().toISOString().split('T')[0]);
+  const [formFecha, setFormFecha] = useState(fechaHoy());
+  const [formPerfilId, setFormPerfilId] = useState<number | ''>('');
+  const [perfiles, setPerfiles] = useState<any[]>([]);
   const [formError, setFormError] = useState('');
 
   const [modalVenta, setModalVenta] = useState<any | null>(null);
@@ -29,6 +44,20 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
   const [modalFactura, setModalFactura] = useState<any | null>(null);
   const [transaccionesItem, setTransaccionesItem] = useState<any[]>([]);
   const [cargandoFactura, setCargandoFactura] = useState(false);
+
+  const [modalDividendo, setModalDividendo] = useState(false);
+  const [divAccionId, setDivAccionId] = useState<number | ''>('');
+  const [divCosto, setDivCosto] = useState('');
+  const [divFecha, setDivFecha] = useState(fechaHoy());
+  const [divForma, setDivForma] = useState<'cantidad' | 'proporcion' | 'porcentaje'>('cantidad');
+  const [divCantidad, setDivCantidad] = useState('');
+  const [divDenominador, setDivDenominador] = useState('');
+  const [divPorcentaje, setDivPorcentaje] = useState('');
+  const [divError, setDivError] = useState('');
+  const [tenenciaGlobal, setTenenciaGlobal] = useState(0);
+  const [enviandoDividendo, setEnviandoDividendo] = useState(false);
+  const [resultadoDividendo, setResultadoDividendo] = useState<any | null>(null);
+  const [nombresUsuarios, setNombresUsuarios] = useState<any[]>([]);
 
   const cargarInventario = async () => {
     setCargando(true);
@@ -57,12 +86,17 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     setFormAccionId('');
     setFormCantidad('');
     setFormPrecio('');
-    setFormFecha(new Date().toISOString().split('T')[0]);
+    setFormFecha(fechaHoy());
+    setFormPerfilId('');
     setFormError('');
     try {
       if (window.api?.acciones) {
         const data = await window.api.acciones.obtenerTodas();
         setAcciones(data || []);
+      }
+      if (window.api?.tarifas) {
+        const perfs = await window.api.tarifas.obtenerPerfilesPorUsuario(usuarioId);
+        setPerfiles(perfs || []);
       }
     } catch (err) {
       console.error('Error cargando acciones:', err);
@@ -93,7 +127,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
           cantidad,
           precioUnitario: precio,
           monedaId,
-          usuarioId
+          usuarioId,
+          perfilTarifaId: formPerfilId ? Number(formPerfilId) : undefined
         });
       }
       setModalAbierto(false);
@@ -109,7 +144,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     setModalVenta(item);
     setFormVentaCantidad(item.cantidad.toString());
     setFormVentaPrecio('');
-    setFormVentaFecha(new Date().toISOString().split('T')[0]);
+    setFormVentaFecha(fechaHoy());
     setFormVentaError('');
   };
 
@@ -167,6 +202,110 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     setModalFactura(item);
   };
 
+  const abrirDividendo = async () => {
+    setDivAccionId('');
+    setDivCosto('');
+    setDivFecha(fechaHoy());
+    setDivForma('cantidad');
+    setDivCantidad('');
+    setDivDenominador('');
+    setDivPorcentaje('');
+    setDivError('');
+    setTenenciaGlobal(0);
+    try {
+      if (window.api?.acciones) {
+        const data = await window.api.acciones.obtenerTodas();
+        setAcciones(data || []);
+      }
+    } catch (err) {
+      console.error('Error cargando acciones:', err);
+    }
+    setModalDividendo(true);
+  };
+
+  useEffect(() => {
+    if (!modalDividendo || !divAccionId) {
+      setTenenciaGlobal(0);
+      return;
+    }
+    let activo = true;
+    window.api?.inventario
+      ?.obtenerTenenciaGlobal(Number(divAccionId))
+      .then((t) => {
+        if (activo) setTenenciaGlobal(t || 0);
+      })
+      .catch((err) => {
+        console.error('Error cargando tenencia global:', err);
+        if (activo) setTenenciaGlobal(0);
+      });
+    return () => {
+      activo = false;
+    };
+  }, [modalDividendo, divAccionId]);
+
+  const calcularNuevasAcciones = (): number | null => {
+    if (divForma === 'cantidad') {
+      const n = parseInt(divCantidad);
+      return isNaN(n) || n <= 0 ? null : n;
+    }
+    if (divForma === 'proporcion') {
+      const d = parseInt(divDenominador);
+      return isNaN(d) || d <= 0 || !tenenciaGlobal ? null : Math.floor(tenenciaGlobal / d);
+    }
+    const p = parseFloat(divPorcentaje);
+    return isNaN(p) || p <= 0 || !tenenciaGlobal ? null : Math.floor((tenenciaGlobal * p) / 100);
+  };
+
+  const nuevasAcciones = calcularNuevasAcciones();
+
+  const handleEmitirDividendo = async () => {
+    setDivError('');
+    if (!divAccionId) { setDivError('Selecciona una acción'); return; }
+    const costo = parseFloat(divCosto);
+    if (costo === null || costo < 0) { setDivError('Costo por acción nueva inválido'); return; }
+    if (!divFecha) { setDivError('Selecciona una fecha'); return; }
+
+    let input: any = {
+      accionId: Number(divAccionId),
+      fecha: divFecha,
+      costoNuevaAccion: costo,
+      forma: divForma
+    };
+
+    if (divForma === 'cantidad') {
+      const n = parseInt(divCantidad);
+      if (!n || n <= 0) { setDivError('Cantidad de acciones nueva inválida'); return; }
+      input.cantidad = n;
+    } else if (divForma === 'proporcion') {
+      const d = parseInt(divDenominador);
+      if (!d || d <= 0) { setDivError('Proporción inválida'); return; }
+      input.denominador = d;
+    } else {
+      const p = parseFloat(divPorcentaje);
+      if (!p || p <= 0) { setDivError('Porcentaje inválido'); return; }
+      input.porcentaje = p;
+    }
+
+    setEnviandoDividendo(true);
+    try {
+      let res: any = null;
+      if (window.api?.transacciones) {
+        res = await window.api.transacciones.emitirDividendo(input);
+      }
+      if (window.api?.usuarios) {
+        const users = await window.api.usuarios.obtenerTodos();
+        setNombresUsuarios(users || []);
+      }
+      setResultadoDividendo(res);
+      setModalDividendo(false);
+      cargarInventario();
+    } catch (err: any) {
+      setDivError(err?.message || 'Error al emitir dividendo');
+    } finally {
+      setEnviandoDividendo(false);
+    }
+  };
+
   return (
     <div className="p-4 sm:p-6 md:p-8 space-y-6 md:space-y-7 max-w-7xl mx-auto">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-2 border-b border-slate-800/60">
@@ -185,6 +324,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
             className="flex items-center gap-2 bg-emerald-600 hover:bg-emerald-500 active:scale-95 text-white px-4 py-2.5 rounded-xl transition-all text-xs font-medium shadow-sm"
           >
             <Plus size={14} /> Agregar Compra
+          </button>
+          <button
+            onClick={abrirDividendo}
+            className="flex items-center gap-2 bg-amber-600/90 hover:bg-amber-500 active:scale-95 text-white px-4 py-2.5 rounded-xl transition-all text-xs font-medium shadow-sm"
+          >
+            <Coins size={14} /> Emitir Dividendo
           </button>
           <button
           onClick={cargarInventario}
@@ -218,21 +363,21 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
           </div>
 
           <div className="overflow-x-auto">
-            <table className="w-full text-left border-collapse">
+            <table className="w-full text-center border-collapse">
               <thead>
                 <tr className="border-b border-slate-800 bg-slate-950/60 text-slate-400 text-[11px] uppercase tracking-wider">
                   <th className="p-4 font-semibold">Símbolo</th>
-                  <th className="p-4 text-right font-semibold">Cantidad</th>
-                  <th className="p-4 text-right font-semibold">Precio x Acción</th>
-                  <th className="p-4 text-right font-semibold">Total</th>
-                  <th className="p-4 text-right font-semibold">Última Transacción</th>
-                  <th className="p-4 text-center font-semibold">Acciones</th>
+                  <th className="p-4 font-semibold">Fecha</th>
+                  <th className="p-4 font-semibold">Cantidad</th>
+                  <th className="p-4 font-semibold">Precio x Acción</th>
+                  <th className="p-4 font-semibold">Total</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-sm">
                 {inventario.map((item) => {
                   const total = item.cantidad * item.precioCompraPromedio;
                   const moneda = item.accion?.moneda?.moneda || 'Bs.';
+                  const fmt = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
                   return (
                     <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="p-4">
@@ -240,33 +385,15 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                           {item.accion?.simbolo}
                         </span>
                       </td>
-                      <td className="p-4 text-right font-mono text-white">{item.cantidad.toLocaleString()}</td>
-                      <td className="p-4 text-right font-mono text-slate-300">
+                      <td className="p-4 font-mono text-slate-400">
+                        {formatearFecha(item.ultimaFecha)}
+                      </td>
+                      <td className="p-4 font-mono text-white">{item.cantidad.toLocaleString()}</td>
+                      <td className="p-4 font-mono text-slate-300">
                         {moneda} {item.precioCompraPromedio.toFixed(2)}
                       </td>
-                      <td className="p-4 text-right font-mono text-emerald-400 font-bold">
-                        {moneda} {total.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
-                      </td>
-                      <td className="p-4 text-right font-mono text-slate-400 text-xs">
-                        {item.ultimaFecha || '-'}
-                      </td>
-                      <td className="p-4 text-center">
-                        <div className="flex items-center justify-center gap-1">
-                          <button
-                            onClick={() => abrirVenta(item)}
-                            className="p-1.5 rounded-lg text-rose-400 hover:bg-rose-500/10 hover:text-rose-300 transition-colors"
-                            title="Vender"
-                          >
-                            <ArrowLeftRight size={14} />
-                          </button>
-                          <button
-                            onClick={() => abrirFactura(item)}
-                            className="p-1.5 rounded-lg text-blue-400 hover:bg-blue-500/10 hover:text-blue-300 transition-colors"
-                            title="Ver Factura"
-                          >
-                            <FileText size={14} />
-                          </button>
-                        </div>
+                      <td className="p-4 font-mono text-emerald-400 font-bold">
+                        {moneda} {fmt(total)}
                       </td>
                     </tr>
                   );
@@ -347,11 +474,11 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                 <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Precio Unitario (Bs.)</label>
                 <input
                   type="number"
-                  min="0.01"
-                  step="0.01"
+                  min="0.0001"
+                  step="0.0001"
                   value={formPrecio}
                   onChange={(e) => setFormPrecio(e.target.value)}
-                  placeholder="Ej: 125.50"
+                  placeholder="Ej: 125.5050"
                   className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 />
               </div>
@@ -364,6 +491,20 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                   onChange={(e) => setFormFecha(e.target.value)}
                   className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
                 />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Perfil de Comisiones</label>
+                <select
+                  value={formPerfilId}
+                  onChange={(e) => setFormPerfilId(e.target.value ? Number(e.target.value) : '')}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 appearance-none"
+                >
+                  <option value="">Sin perfil</option>
+                  {perfiles.map((p) => (
+                    <option key={p.id} value={p.id}>{p.nombre}</option>
+                  ))}
+                </select>
               </div>
 
               {formError && (
@@ -468,6 +609,252 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
         document.body
       )}
 
+      {modalDividendo && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          style={{ background: 'rgba(11, 17, 32, 0.85)' }}
+          onClick={() => setModalDividendo(false)}
+        >
+          <div
+            className="rounded-2xl p-5 sm:p-7 w-full max-w-md space-y-5 border border-slate-700/80 shadow-2xl my-auto"
+            style={{ background: 'rgba(15, 23, 42, 0.95)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-amber-500/10 border border-amber-500/20 rounded-xl text-amber-400">
+                  <Coins size={20} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-white leading-tight">Emitir Dividendo</h2>
+                  <p className="text-xs text-slate-400">Emisión de acciones nuevas</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setModalDividendo(false)}
+                className="text-slate-400 hover:text-white p-1.5 rounded-xl bg-slate-900 border border-slate-800 transition-colors shrink-0"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="space-y-4">
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Acción</label>
+                <select
+                  value={divAccionId}
+                  onChange={(e) => setDivAccionId(Number(e.target.value))}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20 appearance-none"
+                >
+                  <option value="">Seleccionar acción...</option>
+                  {acciones.map((a) => (
+                    <option key={a.id} value={a.id}>{a.simbolo} - {a.nombre}</option>
+                  ))}
+                </select>
+                {tenenciaGlobal > 0 && (
+                  <p className="text-[11px] text-slate-500 mt-1.5">Posees {tenenciaGlobal.toLocaleString()} acciones de esta empresa</p>
+                )}
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Costo por Acción Nueva (Bs.)</label>
+                <input
+                  type="number"
+                  min="0.0001"
+                  step="0.0001"
+                  value={divCosto}
+                  onChange={(e) => setDivCosto(e.target.value)}
+                  placeholder="Ej: 125.5050"
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Fecha de Emisión</label>
+                <input
+                  type="date"
+                  value={divFecha}
+                  onChange={(e) => setDivFecha(e.target.value)}
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                />
+              </div>
+
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Forma de Expresar las Nuevas Acciones</label>
+                <div className="grid grid-cols-3 gap-2">
+                  {([
+                    { id: 'cantidad', label: 'Cantidad' },
+                    { id: 'proporcion', label: 'Proporción' },
+                    { id: 'porcentaje', label: 'Porcentaje' }
+                  ] as const).map((op) => (
+                    <button
+                      key={op.id}
+                      type="button"
+                      onClick={() => setDivForma(op.id)}
+                      className={`px-2 py-2 rounded-xl border text-[11px] font-semibold transition-all ${
+                        divForma === op.id
+                          ? 'bg-amber-500/10 border-amber-500/40 text-amber-300'
+                          : 'bg-slate-900 border-slate-700/80 text-slate-400 hover:text-slate-200 hover:border-slate-600'
+                      }`}
+                    >
+                      {op.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {divForma === 'cantidad' && (
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Nuevas Acciones a Emitir</label>
+                  <input
+                    type="number"
+                    min="1"
+                    step="1"
+                    value={divCantidad}
+                    onChange={(e) => setDivCantidad(e.target.value)}
+                    placeholder="Ej: 100"
+                    className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                  />
+                </div>
+              )}
+
+              {divForma === 'proporcion' && (
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Proporción (1 acción nueva por cada...)</label>
+                  <div className="flex items-center gap-2.5">
+                    <div className="bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs font-mono text-white shrink-0">1</div>
+                    <span className="text-slate-500 font-mono text-sm">/</span>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={divDenominador}
+                      onChange={(e) => setDivDenominador(e.target.value)}
+                      placeholder="52"
+                      className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                    />
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1.5">Ej: 1/52 → 1 acción nueva por cada 52 que poseas</p>
+                </div>
+              )}
+
+              {divForma === 'porcentaje' && (
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Porcentaje de las Acciones Poseídas</label>
+                  <div className="flex items-center gap-2.5">
+                    <input
+                      type="number"
+                      min="0.01"
+                      step="0.01"
+                      value={divPorcentaje}
+                      onChange={(e) => setDivPorcentaje(e.target.value)}
+                      placeholder="5"
+                      className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-amber-500 focus:ring-2 focus:ring-amber-500/20"
+                    />
+                    <span className="text-slate-400 font-mono text-sm shrink-0">%</span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 mt-1.5">Ej: 5% de tu tenencia actual</p>
+                </div>
+              )}
+
+              {nuevasAcciones !== null && (
+                <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-3.5 py-2.5 text-xs space-y-1">
+                  <div className="flex justify-between text-slate-300">
+                    <span>Acciones nuevas</span>
+                    <span className="font-mono font-bold text-amber-300">{nuevasAcciones.toLocaleString()}</span>
+                  </div>
+                  {parseFloat(divCosto) > 0 && (
+                    <div className="flex justify-between text-slate-300">
+                      <span>Costo total</span>
+                      <span className="font-mono font-bold text-amber-300">
+                        Bs. {(nuevasAcciones * parseFloat(divCosto)).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      </span>
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {divError && (
+                <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-lg">{divError}</div>
+              )}
+
+              <button
+                type="button"
+                disabled={enviandoDividendo}
+                onClick={handleEmitirDividendo}
+                className="w-full bg-amber-600 hover:bg-amber-500 active:scale-[0.98] text-white font-bold text-xs py-3 rounded-xl transition-all disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {enviandoDividendo ? 'Emitiendo...' : 'Emitir Dividendo'}
+              </button>
+            </div>
+          </div>
+        </div>,
+        document.body
+      )}
+
+      {resultadoDividendo && createPortal(
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
+          style={{ background: 'rgba(11, 17, 32, 0.85)' }}
+          onClick={() => setResultadoDividendo(null)}
+        >
+          <div
+            className="rounded-2xl p-5 sm:p-7 w-full max-w-md space-y-5 border border-slate-700/80 shadow-2xl my-auto"
+            style={{ background: 'rgba(15, 23, 42, 0.95)' }}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-800">
+              <div className="flex items-center gap-3">
+                <div className="p-2 bg-emerald-500/10 border border-emerald-500/20 rounded-xl text-emerald-400">
+                  <Coins size={20} />
+                </div>
+                <div>
+                  <h2 className="text-lg font-bold text-white leading-tight">Dividendo Emitido</h2>
+                  <p className="text-xs text-slate-400">Acciones nuevas registradas</p>
+                </div>
+              </div>
+              <button
+                onClick={() => setResultadoDividendo(null)}
+                className="text-slate-400 hover:text-white p-1.5 rounded-xl bg-slate-900 border border-slate-800 transition-colors shrink-0"
+              >
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="bg-emerald-500/10 border border-emerald-500/20 rounded-xl px-4 py-3 flex items-center justify-between">
+              <span className="text-xs font-semibold text-slate-300">Total de acciones nuevas</span>
+              <span className="font-mono font-bold text-emerald-300 text-lg">
+                {resultadoDividendo.cantidadTotal.toLocaleString()}
+              </span>
+            </div>
+
+            {(resultadoDividendo.porUsuario?.length || 0) > 1 && (
+              <div className="space-y-2">
+                <p className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Desglose por usuario</p>
+                {resultadoDividendo.porUsuario.map((pu: any) => {
+                  const nombre = nombresUsuarios.find((u: any) => u.id === pu.usuarioId)?.nombre || `Usuario ${pu.usuarioId}`;
+                  return (
+                    <div key={pu.usuarioId} className="flex items-center justify-between bg-slate-900 border border-slate-800 rounded-xl px-3.5 py-2.5">
+                      <span className="text-xs text-slate-300">{nombre}</span>
+                      <span className="font-mono font-bold text-emerald-300">+{pu.cantidad.toLocaleString()}</span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <button
+              type="button"
+              onClick={() => setResultadoDividendo(null)}
+              className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-xs py-3 rounded-xl transition-all"
+            >
+              Entendido
+            </button>
+          </div>
+        </div>,
+        document.body
+      )}
+
       {modalFactura && createPortal(
         <div
           className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto"
@@ -504,41 +891,68 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
             ) : transaccionesItem.length === 0 ? (
               <div className="p-8 text-center text-slate-400 text-xs">Sin transacciones registradas</div>
             ) : (
-              <div className="overflow-x-auto max-h-80 overflow-y-auto">
-                <table className="w-full text-left border-collapse text-xs">
-                  <thead className="sticky top-0 bg-slate-900 z-10">
-                    <tr className="border-b border-slate-800 text-slate-400 text-[11px] uppercase tracking-wider">
-                      <th className="p-3 font-semibold">Fecha</th>
-                      <th className="p-3 font-semibold">Tipo</th>
-                      <th className="p-3 text-right font-semibold">Cantidad</th>
-                      <th className="p-3 text-right font-semibold">Precio</th>
-                      <th className="p-3 text-right font-semibold">Total</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-800/60">
-                    {transaccionesItem.map((t: any) => {
-                      const totalTx = t.cantidad * t.precioUnitario;
-                      const esCompra = t.tipo === 'COMPRA';
-                      return (
-                        <tr key={t.id} className="hover:bg-slate-800/40 transition-colors">
-                          <td className="p-3 font-mono text-slate-300">{t.fecha}</td>
-                          <td className="p-3">
-                            <span className={`px-2 py-0.5 rounded-md font-semibold ${
-                              esCompra
-                                ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
-                                : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
-                            }`}>
-                              {esCompra ? 'COMPRA' : 'VENTA'}
-                            </span>
-                          </td>
-                          <td className="p-3 text-right font-mono text-white">{t.cantidad.toLocaleString()}</td>
-                          <td className="p-3 text-right font-mono text-slate-300">Bs. {t.precioUnitario.toFixed(2)}</td>
-                          <td className="p-3 text-right font-mono font-bold text-white">Bs. {totalTx.toLocaleString('es-VE', { minimumFractionDigits: 2 })}</td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
+              <div className="max-h-80 overflow-y-auto space-y-3 pr-1">
+                {transaccionesItem.map((t: any) => {
+                  const totalBruto = t.cantidad * t.precioUnitario;
+                  const adicionales = t.adicionales || [];
+                  const totalAdicionales = adicionales.reduce((acc: number, ad: any) => acc + ad.montoCalculado, 0);
+                  const totalGasto = totalBruto + totalAdicionales;
+                  const esCompra = t.tipo === 'COMPRA';
+                  return (
+                    <div key={t.id} className="bg-slate-900/70 border border-slate-800 rounded-xl p-4 space-y-2.5">
+                      <div className="flex items-center justify-between gap-3">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono text-slate-300 text-[11px]">{t.fecha}</span>
+                          <span className={`px-2 py-0.5 rounded-md font-semibold text-[10px] ${
+                            esCompra
+                              ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                              : 'bg-rose-500/10 text-rose-400 border border-rose-500/20'
+                          }`}>
+                            {esCompra ? 'COMPRA' : 'VENTA'}
+                          </span>
+                        </div>
+                        <span className="font-mono text-slate-400 text-xs">
+                          {t.cantidad.toLocaleString()} x Bs. {t.precioUnitario.toFixed(2)}
+                        </span>
+                      </div>
+
+                      <div className="border-t border-slate-800/60 pt-2.5 space-y-1 text-[11px]">
+                        <div className="flex justify-between text-slate-400">
+                          <span>Subtotal operación</span>
+                          <span className="font-mono">Bs. {totalBruto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        </div>
+
+                        {adicionales.length === 0 ? (
+                          <div className="flex justify-between text-slate-500">
+                            <span>Sin comisiones</span>
+                          </div>
+                        ) : (
+                          adicionales.map((ad: any) => (
+                            <div key={ad.id} className="flex justify-between text-slate-400">
+                              <span>
+                                {ad.nombre}{' '}
+                                <span className="text-slate-500">
+                                  ({ad.tipo_calculo === 'PORCENTAJE' ? `${ad.valor}%` : `Bs. ${ad.valor}`})
+                                </span>
+                              </span>
+                              <span className="font-mono text-amber-400">Bs. {ad.montoCalculado.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                            </div>
+                          ))
+                        )}
+
+                        <div className="flex justify-between text-amber-400 font-semibold pt-1.5 mt-1 border-t border-slate-800/60">
+                          <span>Adicionales (total)</span>
+                          <span className="font-mono">Bs. {totalAdicionales.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        </div>
+
+                        <div className="flex justify-between text-white font-bold pt-1.5 border-t border-slate-800/60">
+                          <span>Total</span>
+                          <span className="font-mono">Bs. {totalGasto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>

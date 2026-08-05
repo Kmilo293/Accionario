@@ -1,16 +1,57 @@
 import { prisma } from '../client';
-import { tarifasService } from './tarifas.service';
 import { fromStored, toStored } from '../utils/precision';
 
 export interface RegistrarTransaccionInput {
   accionId: number;
-  tipo: 'COMPRA' | 'VENTA';
   fecha: string;
   cantidad: number;
   precioUnitario: number;
   monedaId: number;
   usuarioId: number;
   perfilTarifaId?: number;
+}
+
+export interface EmitirDividendoInput {
+  accionId: number;
+  fecha: string;
+  costoNuevaAccion: number;
+  forma: 'cantidad' | 'proporcion' | 'porcentaje';
+  cantidad?: number;
+  denominador?: number;
+  porcentaje?: number;
+}
+
+interface LoteReparto {
+  loteId: number;
+  cantidad: number;
+}
+
+function repartirProRata(lotes: LoteReparto[], totalNuevas: number): Map<number, number> {
+  const totalPoseidas = lotes.reduce((acc, l) => acc + l.cantidad, 0);
+  if (totalPoseidas <= 0) return new Map();
+
+  const resultado = new Map<number, number>();
+  const conResiduo: { loteId: number; residuo: number }[] = [];
+  let asignadas = 0;
+
+  for (const lote of lotes) {
+    const exacto = (lote.cantidad * totalNuevas) / totalPoseidas;
+    const base = Math.floor(exacto);
+    resultado.set(lote.loteId, base);
+    asignadas += base;
+    if (exacto - base > 0) conResiduo.push({ loteId: lote.loteId, residuo: exacto - base });
+  }
+
+  let sobrante = totalNuevas - asignadas;
+  conResiduo.sort((a, b) => b.residuo - a.residuo);
+
+  for (const l of conResiduo) {
+    if (sobrante <= 0) break;
+    resultado.set(l.loteId, (resultado.get(l.loteId) || 0) + 1);
+    sobrante--;
+  }
+
+  return resultado;
 }
 
 function mapTransaccion(tx: any) {
@@ -20,9 +61,53 @@ function mapTransaccion(tx: any) {
     precioUnitario: fromStored(tx.precioUnitario),
     adicionales: tx.adicionales?.map((ad: any) => ({
       ...ad,
-      montoCalculado: fromStored(ad.montoCalculado)
+      montoCalculado: fromStored(ad.montoCalculado),
+      valor: fromStored(ad.valor)
     }))
   };
+}
+
+function redondear2(stored: number): number {
+  return Math.round(stored / 100) * 100;
+}
+
+function calcularMonto(tipoCalculo: string, baseStored: number, valorStored: number): number {
+  if (tipoCalculo === 'PORCENTAJE') {
+    return redondear2(Math.round((baseStored * valorStored) / 1000000));
+  }
+  return redondear2(valorStored);
+}
+
+async function crearAdicional(tx: any, transaccionId: number, regla: any, montoStored: number) {
+  return await tx.adicional.create({
+    data: {
+      transaccionId,
+      tarifaId: regla.id,
+      nombre: regla.nombre,
+      valor: regla.valor,
+      tipo_calculo: regla.tipoCalculo,
+      montoCalculado: montoStored
+    }
+  });
+}
+
+async function aplicarTarifasEncadenadas(tx: any, transaccionId: number, tarifaBaseId: number, montoBaseStored: number, visitados = new Set<number>()): Promise<number> {
+  if (visitados.has(tarifaBaseId)) return 0;
+  visitados.add(tarifaBaseId);
+
+  let totalStored = 0;
+  const hijas = await tx.configuracionTarifa.findMany({
+    where: { tarifaBaseId }
+  });
+
+  for (const regla of hijas) {
+    const montoStored = calcularMonto(regla.tipoCalculo, montoBaseStored, regla.valor);
+    await crearAdicional(tx, transaccionId, regla, montoStored);
+    totalStored += montoStored;
+    totalStored += await aplicarTarifasEncadenadas(tx, transaccionId, regla.id, montoStored, visitados);
+  }
+
+  return totalStored;
 }
 
 export const transaccionesService = {
@@ -44,84 +129,177 @@ export const transaccionesService = {
     return items.map(mapTransaccion);
   },
 
-  async registrar(input: RegistrarTransaccionInput) {
-    const { accionId, tipo, fecha, cantidad, precioUnitario, monedaId, usuarioId, perfilTarifaId } = input;
-    const montoBruto = cantidad * precioUnitario;
+  async registrarCompra(input: RegistrarTransaccionInput) {
+    if (input.cantidad <= 0) {
+      throw new Error('La cantidad debe ser mayor a 0');
+    }
 
     return await prisma.$transaction(async (tx) => {
+      const precioUnitarioStored = toStored(input.precioUnitario);
+
       const transaccion = await tx.transaccion.create({
         data: {
-          accionId,
-          tipo,
-          fecha,
-          cantidad,
-          precioUnitario: toStored(precioUnitario),
-          monedaId,
-          usuarioId
+          accionId: input.accionId,
+          tipo: "COMPRA",
+          fecha: input.fecha,
+          cantidad: input.cantidad,
+          precioUnitario: precioUnitarioStored,
+          monedaId: input.monedaId,
+          usuarioId: input.usuarioId,
+          perfil_utilizado_id: input.perfilTarifaId ?? null
         }
       });
 
-      if (perfilTarifaId) {
-        const reglas = await tx.configuracionTarifa.findMany({
-          where: { perfilId: perfilTarifaId }
+      let totalAdicionalesStored = 0;
+
+      if (input.perfilTarifaId != null) {
+        const reglasBase = await tx.configuracionTarifa.findMany({
+          where: {
+            perfilId: input.perfilTarifaId,
+            tarifaBaseId: null,
+            aplicaA: { in: ['COMPRA', 'AMBOS'] }
+          }
         });
 
-        const adicionalesCalculados = tarifasService.calcularAdicionales(montoBruto, tipo, reglas);
+        const baseStored = input.cantidad * precioUnitarioStored;
 
-        for (const ad of adicionalesCalculados) {
-          await tx.adicional.create({
-            data: {
-              transaccionId: transaccion.id,
-              tarifaId: ad.tarifaId,
-              montoCalculado: toStored(ad.montoCalculado)
-            }
-          });
+        for (const regla of reglasBase) {
+          const montoStored = calcularMonto(regla.tipoCalculo, baseStored, regla.valor);
+          await crearAdicional(tx, transaccion.id, regla, montoStored);
+          totalAdicionalesStored += montoStored;
+          totalAdicionalesStored += await aplicarTarifasEncadenadas(tx, transaccion.id, regla.id, montoStored);
         }
       }
 
-      const inventarioExistente = await tx.inventario.findFirst({
-        where: { usuarioId, accionId }
+      const montoTotalStored = redondear2(input.cantidad * precioUnitarioStored + totalAdicionalesStored);
+      const precioCompraStored = Math.round(montoTotalStored / input.cantidad);
+
+      await tx.inventario.create({
+        data: {
+          transaccion_origen_id: transaccion.id,
+          accionId: input.accionId,
+          usuarioId: input.usuarioId,
+          cantidad_disponible: input.cantidad,
+          precio_compra: precioCompraStored,
+          monedaId: input.monedaId,
+          fecha_adquisicion: input.fecha
+        }
       });
 
-      if (tipo === 'COMPRA') {
-        if (!inventarioExistente) {
-          await tx.inventario.create({
+      return transaccion;
+    });
+  },
+
+  async emitirDividendo(input: EmitirDividendoInput) {
+    if (input.costoNuevaAccion < 0) {
+      throw new Error('El costo por acción nueva debe ser mayor a 0');
+    }
+
+    const lotes = await prisma.inventario.findMany({
+      where: {
+        accionId: input.accionId,
+        cantidad_disponible: { gt: 0 },
+        fecha_adquisicion: { lte: input.fecha }
+      },
+      include: { accion: true }
+    });
+
+    if (lotes.length === 0) {
+      throw new Error('No hay acciones de esta empresa en la cuenta antes de la fecha del dividendo');
+    }
+
+    const totalPoseidas = lotes.reduce((acc, l) => acc + l.cantidad_disponible, 0);
+
+    let nuevasAcciones: number;
+    let factorEmision = 0;
+    if (input.forma === 'cantidad') {
+      nuevasAcciones = input.cantidad ?? 0;
+      factorEmision = nuevasAcciones / totalPoseidas;
+    } else {
+      let pct = 0;
+      if (input.forma === 'proporcion') {
+        const d = input.denominador ?? 0;
+        if (d <= 0) throw new Error('Proporción inválida');
+        pct = 100 / d;
+        factorEmision = 1 / d;
+      } else {
+        pct = input.porcentaje ?? 0;
+        factorEmision = pct / 100;
+      }
+      nuevasAcciones = Math.floor((totalPoseidas * pct) / 100);
+    }
+
+    if (!Number.isInteger(nuevasAcciones) || nuevasAcciones <= 0) {
+      throw new Error('El dividendo no genera acciones nuevas (revisa la proporción o el porcentaje)');
+    }
+
+    const costoNuevaStored = toStored(input.costoNuevaAccion);
+
+    return await prisma.$transaction(async (tx) => {
+      const reparto = repartirProRata(
+        lotes.map((l) => ({ loteId: l.id, cantidad: l.cantidad_disponible })),
+        nuevasAcciones
+      );
+
+      const asignadasPorUsuario = new Map<number, number>();
+      for (const lote of lotes) {
+        const asignadas = reparto.get(lote.id) || 0;
+        if (asignadas <= 0) continue;
+        asignadasPorUsuario.set(
+          lote.usuarioId,
+          (asignadasPorUsuario.get(lote.usuarioId) || 0) + asignadas
+        );
+      }
+
+      for (const [usuarioId, cantidad] of asignadasPorUsuario) {
+        await tx.transaccion.create({
+          data: {
+            accionId: input.accionId,
+            tipo: 'DIVIDENDO_ACCION',
+            fecha: input.fecha,
+            cantidad,
+            precioUnitario: costoNuevaStored,
+            monedaId: lotes[0].accion.monedaId,
+            usuarioId
+          }
+        });
+      }
+
+      for (const lote of lotes) {
+        const asignadas = reparto.get(lote.id) || 0;
+
+        if (asignadas > 0) {
+          const nuevoQty = lote.cantidad_disponible + asignadas;
+          const valorActualStored = lote.cantidad_disponible * lote.precio_compra;
+          const nuevoValorStored = valorActualStored + asignadas * costoNuevaStored;
+          const nuevoPrecioStored = Math.round(nuevoValorStored / nuevoQty);
+
+          await tx.inventario.update({
+            where: { id: lote.id },
             data: {
-              usuarioId,
-              accionId,
-              cantidad,
-              precioCompraPromedio: toStored(precioUnitario),
-              monedaId
+              cantidad_disponible: nuevoQty,
+              precio_compra: nuevoPrecioStored
             }
           });
         } else {
-          const cantidadTotal = inventarioExistente.cantidad + cantidad;
-          const costoTotalActual = inventarioExistente.cantidad * fromStored(inventarioExistente.precioCompraPromedio);
-          const nuevoCostoTotal = costoTotalActual + montoBruto;
-          const nuevoPrecioPromedio = nuevoCostoTotal / cantidadTotal;
+          const nuevoPrecioStored = Math.round(lote.precio_compra / (1 + factorEmision));
 
           await tx.inventario.update({
-            where: { id: inventarioExistente.id },
+            where: { id: lote.id },
             data: {
-              cantidad: cantidadTotal,
-              precioCompraPromedio: toStored(nuevoPrecioPromedio)
+              precio_compra: nuevoPrecioStored
             }
           });
         }
-      } else if (tipo === 'VENTA') {
-        if (!inventarioExistente || inventarioExistente.cantidad < cantidad) {
-          throw new Error(`Inventario insuficiente. Disponible: ${inventarioExistente?.cantidad || 0}`);
-        }
-
-        const nuevaCantidad = inventarioExistente.cantidad - cantidad;
-
-        await tx.inventario.update({
-          where: { id: inventarioExistente.id },
-          data: { cantidad: nuevaCantidad }
-        });
       }
 
-      return transaccion;
+      return {
+        cantidadTotal: nuevasAcciones,
+        porUsuario: Array.from(asignadasPorUsuario, ([usuarioId, cantidad]) => ({
+          usuarioId,
+          cantidad
+        }))
+      };
     });
   }
 };

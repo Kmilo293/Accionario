@@ -1,32 +1,32 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
 datasource db {
   provider = "sqlite"
   url      = "file:../db/AccionarioDB"
 }
 
-generator client {
-  provider = "prisma-client-js"
-}
-
 model Usuario {
-  id              Int             @id @default(autoincrement())
+  id              Int            @id @default(autoincrement())
   nombre          String
-  perfilesTarifas PerfilTarifa[]
   inventarios     Inventario[]
+  perfilesTarifas PerfilTarifa[]
   transacciones   Transaccion[]
 
   @@map("usuarios")
 }
 
 model Moneda {
-  id                      Int               @id @default(autoincrement())
-  moneda                  String?
-  acciones                Accion[]
-  tasasOrigen             TasaCambio[]      @relation("MonedaOrigen")
-  tasasDestino            TasaCambio[]      @relation("MonedaDestino")
-  inventarios             Inventario[]
-  transacciones           Transaccion[]
-  dividendos              Dividendo[]
-  historialPrecios        HistorialPrecio[]
+  id               Int               @id @default(autoincrement())
+  moneda           String?
+  acciones         Accion[]
+  dividendos       Dividendo[]
+  historialPrecios HistorialPrecio[]
+  inventarios      Inventario[]
+  tasasDestino     TasaCambio[]      @relation("MonedaDestino")
+  tasasOrigen      TasaCambio[]      @relation("MonedaOrigen")
+  transacciones    Transaccion[]
 
   @@map("monedas")
 }
@@ -38,12 +38,13 @@ model Accion {
   sector           String
   descripcion      String
   monedaId         Int               @map("moneda_id")
-  moneda           Moneda            @relation(fields: [monedaId], references: [id])
-  inventarios      Inventario[]
-  transacciones    Transaccion[]
+  moneda           Moneda            @relation(fields: [monedaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
   dividendos       Dividendo[]
   historialPrecios HistorialPrecio[]
+  inventarios      Inventario[]
+  transacciones    Transaccion[]
 
+  @@index([simbolo], map: "idx_acciones_simbolo")
   @@map("acciones")
 }
 
@@ -52,20 +53,20 @@ model TasaCambio {
   fecha           String
   monedaOrigenId  Int    @map("moneda_origen_id")
   monedaDestinoId Int    @map("moneda_destino_id")
-  tasa            Float
-
-  monedaOrigen  Moneda @relation("MonedaOrigen", fields: [monedaOrigenId], references: [id])
-  monedaDestino Moneda @relation("MonedaDestino", fields: [monedaDestinoId], references: [id])
+  tasa            Int
+  monedaDestino   Moneda @relation("MonedaDestino", fields: [monedaDestinoId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  monedaOrigen    Moneda @relation("MonedaOrigen", fields: [monedaOrigenId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("tasas_cambio")
 }
 
 model PerfilTarifa {
-  id                  Int                   @id @default(autoincrement())
-  usuarioId           Int                   @map("usuario_id")
-  nombre              String
-  usuario             Usuario               @relation(fields: [usuarioId], references: [id])
-  configuraciones     ConfiguracionTarifa[]
+  id              Int                   @id @default(autoincrement())
+  usuarioId       Int                   @map("usuario_id")
+  nombre          String
+  configuraciones ConfiguracionTarifa[]
+  usuario         Usuario               @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  transacciones   Transaccion[]
 
   @@map("perfiles_tarifas")
 }
@@ -76,47 +77,53 @@ model ConfiguracionTarifa {
   tarifaBaseId Int?                  @map("tarifa_base_id")
   nombre       String
   tipoCalculo  String                @map("tipo_calculo")
-  valor        Float
+  valor        Int
   aplicaA      String                @default("AMBOS") @map("aplica_a")
-
-  perfil       PerfilTarifa          @relation(fields: [perfilId], references: [id])
-  tarifaBase   ConfiguracionTarifa?  @relation("TarifaBaseRel", fields: [tarifaBaseId], references: [id])
-  tarifasHijas ConfiguracionTarifa[] @relation("TarifaBaseRel")
   adicionales  Adicional[]
+  tarifaBase   ConfiguracionTarifa?  @relation("TarifaBaseRel", fields: [tarifaBaseId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  tarifasHijas ConfiguracionTarifa[] @relation("TarifaBaseRel")
+  perfil       PerfilTarifa          @relation(fields: [perfilId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("configuracion_tarifas")
 }
 
 model Inventario {
-  id                   Int     @id @default(autoincrement())
-  cantidad             Int
-  accionId             Int     @map("accion_id")
-  usuarioId            Int     @map("usuario_id")
-  precioCompraPromedio Float   @map("precio_compra_promedio")
-  monedaId             Int     @map("moneda_id")
-
-  accion  Accion  @relation(fields: [accionId], references: [id])
-  usuario Usuario @relation(fields: [usuarioId], references: [id])
-  moneda  Moneda  @relation(fields: [monedaId], references: [id])
+  id                    Int           @id @default(autoincrement())
+  transaccion_origen_id Int
+  accionId              Int           @map("accion_id")
+  usuarioId             Int           @map("usuario_id")
+  cantidad_disponible   Int
+  precio_compra         Int
+  monedaId              Int           @map("moneda_id")
+  fecha_adquisicion     String
+  moneda                Moneda        @relation(fields: [monedaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accion                Accion        @relation(fields: [accionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  usuario               Usuario       @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  transacciones         Transaccion[]
 
   @@map("inventario")
 }
 
 model Transaccion {
-  id             Int         @id @default(autoincrement())
-  accionId       Int         @map("accion_id")
-  tipo           String      // 'COMPRA' | 'VENTA'
-  fecha          String
-  cantidad       Int
-  precioUnitario Float       @map("precio_unitario")
-  monedaId       Int         @map("moneda_id")
-  usuarioId      Int         @map("usuario_id")
+  id                  Int           @id @default(autoincrement())
+  accionId            Int           @map("accion_id")
+  tipo                String
+  fecha               String
+  cantidad            Int
+  precioUnitario      Int           @map("precio_unitario")
+  monedaId            Int           @map("moneda_id")
+  usuarioId           Int           @map("usuario_id")
+  perfil_utilizado_id Int?
+  lote_afectado_id    Int?
+  adicionales         Adicional[]
+  inventario          Inventario?   @relation(fields: [lote_afectado_id], references: [id], onUpdate: NoAction)
+  perfiles_tarifas    PerfilTarifa? @relation(fields: [perfil_utilizado_id], references: [id], onUpdate: NoAction)
+  moneda              Moneda        @relation(fields: [monedaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  usuario             Usuario       @relation(fields: [usuarioId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accion              Accion        @relation(fields: [accionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  accion      Accion      @relation(fields: [accionId], references: [id])
-  moneda      Moneda      @relation(fields: [monedaId], references: [id])
-  usuario     Usuario     @relation(fields: [usuarioId], references: [id])
-  adicionales Adicional[]
-
+  @@index([accionId], map: "idx_transacciones_accion_id")
+  @@index([usuarioId], map: "idx_transacciones_usuario_id")
   @@map("transacciones")
 }
 
@@ -125,10 +132,9 @@ model Dividendo {
   accionId   Int    @map("accion_id")
   fecha      String
   monedaId   Int    @map("moneda_id")
-  montoTotal Float  @map("monto_total")
-
-  accion Accion @relation(fields: [accionId], references: [id])
-  moneda Moneda @relation(fields: [monedaId], references: [id])
+  montoTotal Int    @map("monto_total")
+  moneda     Moneda @relation(fields: [monedaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accion     Accion @relation(fields: [accionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("dividendos")
 }
@@ -137,23 +143,27 @@ model HistorialPrecio {
   id           Int    @id @default(autoincrement())
   accionId     Int    @map("accion_id")
   fecha        String
-  precioCierre Float  @map("precio_cierre")
+  precioCierre Int    @map("precio_cierre")
   monedaId     Int    @map("moneda_id")
+  moneda       Moneda @relation(fields: [monedaId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  accion       Accion @relation(fields: [accionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
-  accion Accion @relation(fields: [accionId], references: [id])
-  moneda Moneda @relation(fields: [monedaId], references: [id])
-
+  @@unique([accionId, fecha], map: "idx_historial_precios_accion_fecha")
+  @@index([fecha], map: "idx_historial_precios_fecha")
+  @@index([accionId], map: "idx_historial_precios_accion_id")
   @@map("historial_precios")
 }
 
 model Adicional {
-  id             Int   @id @default(autoincrement())
-  transaccionId  Int   @map("transaccion_id")
-  tarifaId       Int   @map("tarifa_id")
-  montoCalculado Float @map("monto_calculado")
-
-  transaccion Transaccion         @relation(fields: [transaccionId], references: [id])
-  tarifa      ConfiguracionTarifa @relation(fields: [tarifaId], references: [id])
+  id             Int                  @id @default(autoincrement())
+  transaccionId  Int                  @map("transaccion_id")
+  tarifaId       Int?                 @map("tarifa_id")
+  nombre         String
+  valor          Int
+  tipo_calculo   String
+  montoCalculado Int                  @map("monto_calculado")
+  tarifa         ConfiguracionTarifa? @relation(fields: [tarifaId], references: [id], onUpdate: NoAction)
+  transaccion    Transaccion          @relation(fields: [transaccionId], references: [id], onDelete: Cascade, onUpdate: NoAction)
 
   @@map("adicionales")
 }

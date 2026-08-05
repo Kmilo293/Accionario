@@ -13,11 +13,17 @@ contextBridge.exposeInMainWorld('api', {
     crear: (nombre: string) => ipcRenderer.invoke('usuarios:crear', nombre)
   },
   inventario: {
-    obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerPorUsuario', usuarioId)
+    obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerPorUsuario', usuarioId),
+    obtenerTotalesInvertidos: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerTotalesInvertidos', usuarioId),
+    obtenerEmpresasEnCartera: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerEmpresasEnCartera', usuarioId),
+    obtenerTotalAcciones: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerTotalAcciones', usuarioId),
+    obtenerPatrimonioActual: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerPatrimonioActual', usuarioId),
+    obtenerTenenciaGlobal: (accionId: number) => ipcRenderer.invoke('inventario:obtenerTenenciaGlobal', accionId)
   },
   transacciones: {
     obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('transacciones:obtenerPorUsuario', usuarioId),
-    registrar: (input: any) => ipcRenderer.invoke('transacciones:registrar', input)
+    registrar: (input: any) => ipcRenderer.invoke('transacciones:registrar', input),
+    emitirDividendo: (input: any) => ipcRenderer.invoke('transacciones:emitirDividendo', input)
   },
   monedas: {
     obtenerTodas: () => ipcRenderer.invoke('monedas:obtenerTodas'),

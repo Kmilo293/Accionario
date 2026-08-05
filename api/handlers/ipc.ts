@@ -42,13 +42,37 @@ export function registrarIpcHandlers() {
     return await inventarioService.obtenerPorUsuario(usuarioId);
   });
 
+  ipcMain.handle('inventario:obtenerTotalesInvertidos', async (_, usuarioId: number) => {
+    return await inventarioService.obtenerTotalesInvertidos(usuarioId);
+  });
+
+  ipcMain.handle('inventario:obtenerEmpresasEnCartera', async (_, usuarioId: number) => {
+    return await inventarioService.obtenerEmpresasEnCartera(usuarioId);
+  });
+
+  ipcMain.handle('inventario:obtenerTotalAcciones', async (_, usuarioId: number) => {
+    return await inventarioService.obtenerTotalAcciones(usuarioId);
+  });
+
+  ipcMain.handle('inventario:obtenerPatrimonioActual', async (_, usuarioId: number) => {
+    return await inventarioService.obtenerPatrimonioActual(usuarioId);
+  });
+
+  ipcMain.handle('inventario:obtenerTenenciaGlobal', async (_, accionId: number) => {
+    return await inventarioService.obtenerTenenciaGlobal(accionId);
+  });
+
   // --- Transacciones ---
   ipcMain.handle('transacciones:obtenerPorUsuario', async (_, usuarioId: number) => {
     return await transaccionesService.obtenerPorUsuario(usuarioId);
   });
 
   ipcMain.handle('transacciones:registrar', async (_, input) => {
-    return await transaccionesService.registrar(input);
+    return await transaccionesService.registrarCompra(input);
+  });
+
+  ipcMain.handle('transacciones:emitirDividendo', async (_, input) => {
+    return await transaccionesService.emitirDividendo(input);
   });
 
   // --- Monedas & Tasas ---

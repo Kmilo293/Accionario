@@ -137,106 +137,53 @@ CREATE INDEX idx_acciones_simbolo ON acciones(simbolo);
 CREATE INDEX idx_transacciones_usuario_id ON transacciones(usuario_id);
 CREATE INDEX idx_transacciones_accion_id ON transacciones(accion_id);
 
--- 6. Triggers
-
-CREATE TRIGGER trg_aplicar_tarifas_base
-AFTER INSERT ON transacciones
-WHEN NEW.tipo IN ('COMPRA', 'VENTA') AND NEW.perfil_utilizado_id IS NOT NULL
-BEGIN
-    INSERT INTO adicionales (
-        transaccion_id, 
-        tarifa_id, 
-        nombre, 
-        valor, 
-        tipo_calculo, 
-        monto_calculado
-    )
-    SELECT 
-        NEW.id,
-        ct.id,
-        ct.nombre,
-        ct.valor,
-        ct.tipo_calculo,
-        CAST(
-            CASE ct.tipo_calculo
-                -- Fórmula para porcentajes: (Monto Total * Porcentaje) / 10000
-                -- Monto total = cantidad * precio_unitario
-                WHEN 'PORCENTAJE' THEN ROUND((NEW.cantidad * NEW.precio_unitario * ct.valor) / 10000.0)
-                -- Si es un cargo fijo, se inserta directamente el valor
-                WHEN 'FIJO' THEN ct.valor
-                ELSE 0
-            END AS INTEGER
-        )
-    FROM configuracion_tarifas ct
-    WHERE ct.perfil_id = NEW.perfil_utilizado_id
-      AND (ct.aplica_a = NEW.tipo OR ct.aplica_a = 'AMBOS')
-      AND ct.tarifa_base_id IS NULL;
-END;
-
-CREATE TRIGGER trg_aplicar_tarifas_encadenadas
-AFTER INSERT ON adicionales
-BEGIN
-    INSERT INTO adicionales (
-        transaccion_id, 
-        tarifa_id, 
-        nombre, 
-        valor, 
-        tipo_calculo, 
-        monto_calculado
-    )
-    SELECT 
-        NEW.transaccion_id, 
-        ct.id, 
-        ct.nombre, 
-        ct.valor, 
-        ct.tipo_calculo,
-        CAST(
-            CASE ct.tipo_calculo
-                -- Aquí la base del cálculo ya no es la transacción, sino el monto de la tarifa padre
-                WHEN 'PORCENTAJE' THEN ROUND((NEW.monto_calculado * ct.valor) / 10000.0)
-                WHEN 'FIJO' THEN ct.valor
-                ELSE 0
-            END AS INTEGER
-        )
-    FROM configuracion_tarifas ct
-    -- Buscar las tarifas que apuntan a la tarifa recién insertada
-    WHERE ct.tarifa_base_id = NEW.tarifa_id; 
-END;
-
-CREATE TRIGGER trg_inventario_salida
-AFTER INSERT ON transacciones
-FOR EACH ROW
-WHEN NEW.tipo = 'VENTA'
-BEGIN
-    UPDATE inventario
-    SET cantidad_disponible = cantidad_disponible - NEW.cantidad
-    WHERE id = NEW.lote_afectado_id;
-END;
-
-CREATE TRIGGER trg_inventario_entrada
-AFTER INSERT ON transacciones
-FOR EACH ROW
-WHEN NEW.tipo IN ('COMPRA')
-BEGIN
-    INSERT INTO inventario (
-        transaccion_origen_id,
-        accion_id,
-        usuario_id,
-        cantidad_disponible,
-        precio_compra,
-        moneda_id,
-        fecha_adquisicion
-    )
-    VALUES (
-        NEW.id,
-        NEW.accion_id,
-        NEW.usuario_id,
-        NEW.cantidad,
-        NEW.precio_unitario,
-        NEW.moneda_id,
-        NEW.fecha
-    );
-END;
+-- 6. Vista: inventario + tasa de cambio por fecha y moneda
+-- Todos los montos y la tasa quedan en escala ×10000 (enteros), igual que el resto de la BD.
+-- total_moneda_1 = total en la moneda con id 1 (Bs.)
+-- total_moneda_2 = total en la moneda con id 2 (USD), convertido con la tasa de esa fecha
+-- (tasa_bs_usd normalizada a Bs. por USD; maneja ambas direcciones USD→Bs. y Bs.→USD)
+DROP VIEW IF EXISTS vw_inventario_totales;
+CREATE VIEW vw_inventario_totales AS
+SELECT
+  i.id                      AS lote_id,
+  i.accion_id,
+  a.simbolo,
+  i.usuario_id,
+  i.cantidad_disponible,
+  i.moneda_id,
+  m.moneda                  AS moneda_nombre,
+  i.fecha_adquisicion,
+  i.precio_compra,
+  (i.cantidad_disponible * i.precio_compra) AS total_moneda_nativa,
+  tc.tasa_bs_usd,
+  CASE
+    WHEN i.moneda_id = 1 THEN (i.cantidad_disponible * i.precio_compra)
+    WHEN i.moneda_id = 2 THEN CAST(ROUND((i.cantidad_disponible * i.precio_compra) * tc.tasa_bs_usd / 10000.0) AS INTEGER)
+    ELSE NULL
+  END AS total_moneda_1,
+  CASE
+    WHEN i.moneda_id = 2 THEN (i.cantidad_disponible * i.precio_compra)
+    WHEN i.moneda_id = 1 THEN CAST(ROUND((i.cantidad_disponible * i.precio_compra) * 10000.0 / tc.tasa_bs_usd) AS INTEGER)
+    ELSE NULL
+  END AS total_moneda_2
+FROM inventario i
+JOIN acciones a  ON a.id = i.accion_id
+JOIN monedas  m  ON m.id = i.moneda_id
+LEFT JOIN (
+  SELECT
+    fecha,
+    CASE
+      WHEN moneda_origen_id = 2 AND moneda_destino_id = 1 THEN tasa
+      WHEN moneda_origen_id = 1 AND moneda_destino_id = 2 THEN CAST(ROUND(100000000.0 / tasa) AS INTEGER)
+      ELSE NULL
+    END AS tasa_bs_usd
+  FROM tasas_cambio
+  WHERE (moneda_origen_id = 2 AND moneda_destino_id = 1)
+     OR (moneda_origen_id = 1 AND moneda_destino_id = 2)
+  GROUP BY fecha
+  HAVING id = MAX(id)
+) tc ON tc.fecha = i.fecha_adquisicion
+WHERE i.cantidad_disponible > 0;
 
 -- Datos preseteados
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { Briefcase, Building2, ArrowLeftRight, Settings, User, LogOut, Layers, Menu, X, ChevronRight, Shield, Database, Palette, Info } from 'lucide-react';
-import { PortafolioView } from './pages/PortafolioView';
+import { EstadisticasView } from './pages/EstadisticasView';
 import { AccionesView } from './pages/AccionesView';
 import { InventarioView } from './pages/InventarioView';
 import { TransaccionesView } from './pages/TransaccionesView';
@@ -69,7 +69,6 @@ export const App: React.FC = () => {
     { id: 'acciones', label: 'Catalogo de Acciones', icon: Building2, color: 'text-blue-400', activeBg: 'bg-blue-500/10 text-blue-300 border-blue-500/30' },
     { id: 'inventario', label: 'Inventario', icon: Layers, color: 'text-blue-400', activeBg: 'bg-blue-500/10 text-blue-300 border-blue-500/30' },
     { id: 'transacciones', label: 'Transacciones', icon: ArrowLeftRight, color: 'text-purple-400', activeBg: 'bg-purple-500/10 text-purple-300 border-purple-500/30' },
-    { id: 'configuracion', label: 'Configuración Tarifas', icon: Settings, color: 'text-amber-400', activeBg: 'bg-amber-500/10 text-amber-300 border-amber-500/30' }
   ];
 
   return (
@@ -186,7 +185,7 @@ export const App: React.FC = () => {
         {/* Subtle background gradient glow for main workspace */}
         <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/5 rounded-full blur-[140px] pointer-events-none" />
         
-        {tabActual === 'estadisticas' && <PortafolioView usuarioId={usuarioActivo.id} />}
+        {tabActual === 'estadisticas' && <EstadisticasView usuarioId={usuarioActivo.id} />}
         {tabActual === 'acciones' && <AccionesView />}
         {tabActual === 'inventario' && <InventarioView usuarioId={usuarioActivo.id} />}
         {tabActual === 'transacciones' && <TransaccionesView usuarioId={usuarioActivo.id} />}

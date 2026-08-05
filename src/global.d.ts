@@ -22,10 +22,16 @@ export interface IAccionarioAPI {
   };
   inventario: {
     obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
+    obtenerTotalesInvertidos: (usuarioId: number) => Promise<any>;
+    obtenerEmpresasEnCartera: (usuarioId: number) => Promise<number>;
+    obtenerTotalAcciones: (usuarioId: number) => Promise<number>;
+    obtenerPatrimonioActual: (usuarioId: number) => Promise<any>;
+    obtenerTenenciaGlobal: (accionId: number) => Promise<number>;
   };
   transacciones: {
     obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
     registrar: (input: any) => Promise<any>;
+    emitirDividendo: (input: any) => Promise<any>;
   };
   monedas: {
     obtenerTodas: () => Promise<any[]>;
