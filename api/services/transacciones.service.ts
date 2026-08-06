@@ -258,16 +258,20 @@ export const transaccionesService = {
         nuevasAcciones
       );
 
+      const porLote: { loteOrigenId: number; cantidad: number; fecha: string }[] = [];
       const asignadasPorUsuario = new Map<number, number>();
+
       for (const lote of lotes) {
         const asignadas = reparto.get(lote.id) || 0;
         if (asignadas <= 0) continue;
+        porLote.push({ loteOrigenId: lote.id, cantidad: asignadas, fecha: lote.fecha_adquisicion });
         asignadasPorUsuario.set(
           lote.usuarioId,
           (asignadasPorUsuario.get(lote.usuarioId) || 0) + asignadas
         );
       }
 
+      const transaccionesPorUsuario = new Map<number, number>();
       for (const [usuarioId, cantidad] of asignadasPorUsuario) {
         const transaccion = await tx.transaccion.create({
           data: {
@@ -280,16 +284,25 @@ export const transaccionesService = {
             usuarioId
           }
         });
+        transaccionesPorUsuario.set(usuarioId, transaccion.id);
+      }
+
+      for (const lote of lotes) {
+        const asignadas = reparto.get(lote.id) || 0;
+        if (asignadas <= 0) continue;
+
+        const transaccionId = transaccionesPorUsuario.get(lote.usuarioId);
+        if (transaccionId == null) continue;
 
         await tx.inventario.create({
           data: {
-            transaccion_origen_id: transaccion.id,
+            transaccion_origen_id: transaccionId,
             accionId: input.accionId,
-            usuarioId,
-            cantidad_disponible: cantidad,
+            usuarioId: lote.usuarioId,
+            cantidad_disponible: asignadas,
             precio_compra: precioNuevoStored,
-            monedaId: lotes[0].accion.monedaId,
-            fecha_adquisicion: input.fecha
+            monedaId: lote.monedaId,
+            fecha_adquisicion: lote.fecha_adquisicion
           }
         });
       }
@@ -310,7 +323,8 @@ export const transaccionesService = {
         porUsuario: Array.from(asignadasPorUsuario, ([usuarioId, cantidad]) => ({
           usuarioId,
           cantidad
-        }))
+        })),
+        porLote
       };
     });
   }

@@ -13,7 +13,7 @@ export const inventarioService = {
         },
         moneda: true
       },
-      orderBy: { fecha_adquisicion: 'asc' }
+      orderBy: { fecha_adquisicion: 'desc' }
     });
 
     const transacciones = await prisma.transaccion.findMany({
