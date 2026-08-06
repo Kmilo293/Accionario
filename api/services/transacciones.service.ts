@@ -212,6 +212,7 @@ export const transaccionesService = {
 
     let nuevasAcciones: number;
     let factorEmision = 0;
+    let fraccionPerdida = 0;
     if (input.forma === 'cantidad') {
       nuevasAcciones = input.cantidad ?? 0;
       factorEmision = nuevasAcciones / totalPoseidas;
@@ -226,7 +227,9 @@ export const transaccionesService = {
         pct = input.porcentaje ?? 0;
         factorEmision = pct / 100;
       }
-      nuevasAcciones = Math.floor((totalPoseidas * pct) / 100);
+      const exactas = (totalPoseidas * pct) / 100;
+      nuevasAcciones = Math.floor(exactas);
+      fraccionPerdida = exactas - nuevasAcciones;
     }
 
     if (!Number.isInteger(nuevasAcciones) || nuevasAcciones <= 0) {
@@ -236,6 +239,20 @@ export const transaccionesService = {
     const costoNuevaStored = toStored(input.costoNuevaAccion);
 
     return await prisma.$transaction(async (tx) => {
+      let diferencialTotalStored = 0;
+      for (const lote of lotes) {
+        const precioDiluidoStored = Math.round(lote.precio_compra / (1 + factorEmision));
+        diferencialTotalStored += lote.cantidad_disponible * (lote.precio_compra - precioDiluidoStored);
+      }
+      const precioNuevoBaseStored = Math.round(diferencialTotalStored / nuevasAcciones);
+      const valorFraccionStored = Math.round(fraccionPerdida * precioNuevoBaseStored);
+      const descuentoPorAccionStored = Math.round(valorFraccionStored / nuevasAcciones);
+      const precioNuevoStored = precioNuevoBaseStored + costoNuevaStored - descuentoPorAccionStored;
+
+      if (precioNuevoStored <= 0) {
+        throw new Error('El diferencial de precios no genera valor para las acciones nuevas');
+      }
+
       const reparto = repartirProRata(
         lotes.map((l) => ({ loteId: l.id, cantidad: l.cantidad_disponible })),
         nuevasAcciones
@@ -252,45 +269,40 @@ export const transaccionesService = {
       }
 
       for (const [usuarioId, cantidad] of asignadasPorUsuario) {
-        await tx.transaccion.create({
+        const transaccion = await tx.transaccion.create({
           data: {
             accionId: input.accionId,
             tipo: 'DIVIDENDO_ACCION',
             fecha: input.fecha,
             cantidad,
-            precioUnitario: costoNuevaStored,
+            precioUnitario: precioNuevoStored,
             monedaId: lotes[0].accion.monedaId,
             usuarioId
+          }
+        });
+
+        await tx.inventario.create({
+          data: {
+            transaccion_origen_id: transaccion.id,
+            accionId: input.accionId,
+            usuarioId,
+            cantidad_disponible: cantidad,
+            precio_compra: precioNuevoStored,
+            monedaId: lotes[0].accion.monedaId,
+            fecha_adquisicion: input.fecha
           }
         });
       }
 
       for (const lote of lotes) {
-        const asignadas = reparto.get(lote.id) || 0;
+        const nuevoPrecioStored = Math.round(lote.precio_compra / (1 + factorEmision));
 
-        if (asignadas > 0) {
-          const nuevoQty = lote.cantidad_disponible + asignadas;
-          const valorActualStored = lote.cantidad_disponible * lote.precio_compra;
-          const nuevoValorStored = valorActualStored + asignadas * costoNuevaStored;
-          const nuevoPrecioStored = Math.round(nuevoValorStored / nuevoQty);
-
-          await tx.inventario.update({
-            where: { id: lote.id },
-            data: {
-              cantidad_disponible: nuevoQty,
-              precio_compra: nuevoPrecioStored
-            }
-          });
-        } else {
-          const nuevoPrecioStored = Math.round(lote.precio_compra / (1 + factorEmision));
-
-          await tx.inventario.update({
-            where: { id: lote.id },
-            data: {
-              precio_compra: nuevoPrecioStored
-            }
-          });
-        }
+        await tx.inventario.update({
+          where: { id: lote.id },
+          data: {
+            precio_compra: nuevoPrecioStored
+          }
+        });
       }
 
       return {
