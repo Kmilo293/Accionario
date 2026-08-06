@@ -29,18 +29,87 @@ export const inventarioService = {
       adicionalesPorOrigen.set(tx.id, suma);
     }
 
-    return lotes.map((lote) => ({
-      id: lote.id,
-      accionId: lote.accionId,
-      usuarioId: lote.usuarioId,
-      monedaId: lote.monedaId,
-      accion: lote.accion,
-      moneda: lote.moneda,
-      cantidad: lote.cantidad_disponible,
-      precioCompraPromedio: fromStored(lote.precio_compra),
-      totalAdicionales: adicionalesPorOrigen.get(lote.transaccion_origen_id) || 0,
-      ultimaFecha: lote.fecha_adquisicion
-    }));
+    const rows: any[] = await prisma.$queryRawUnsafe(
+      `SELECT
+         v.lote_id,
+         v.cantidad_disponible,
+         v.moneda_id,
+         v.total_moneda_1 AS costo_moneda_1,
+         v.total_moneda_2 AS costo_moneda_2,
+         COALESCE(hp.precio_cierre, v.precio_compra) AS precio_cierre,
+         t.tasa_bs_usd
+       FROM vw_inventario_totales v
+       LEFT JOIN (
+         SELECT h1.accion_id, h1.precio_cierre
+         FROM historial_precios h1
+         WHERE h1.id = (SELECT MAX(h2.id) FROM historial_precios h2 WHERE h2.accion_id = h1.accion_id)
+       ) hp ON hp.accion_id = v.accion_id
+       LEFT JOIN (
+         SELECT
+           CASE
+             WHEN moneda_origen_id = 2 AND moneda_destino_id = 1 THEN tasa
+             WHEN moneda_origen_id = 1 AND moneda_destino_id = 2 THEN CAST(ROUND(100000000.0 / tasa) AS INTEGER)
+             ELSE NULL
+           END AS tasa_bs_usd
+         FROM tasas_cambio
+         WHERE (moneda_origen_id = 2 AND moneda_destino_id = 1)
+            OR (moneda_origen_id = 1 AND moneda_destino_id = 2)
+         ORDER BY fecha DESC
+         LIMIT 1
+       ) t ON 1 = 1
+       WHERE v.usuario_id = ?`,
+      usuarioId
+    );
+
+    const datosPorLote = new Map<number, any>();
+    for (const r of rows) {
+      datosPorLote.set(Number(r.lote_id), r);
+    }
+
+    return lotes.map((lote) => {
+      const d = datosPorLote.get(lote.id);
+      const precioCierreStored = d ? Number(d.precio_cierre) : null;
+      const tasaBsUsdStored = d && d.tasa_bs_usd != null ? Number(d.tasa_bs_usd) : null;
+
+      const costoBs = d ? fromStored(Number(d.costo_moneda_1)) : null;
+      const costoUsd = d ? fromStored(Number(d.costo_moneda_2)) : null;
+
+      let valorBs: number | null = null;
+      let valorUsd: number | null = null;
+      if (precioCierreStored != null) {
+        const q = lote.cantidad_disponible;
+        if (lote.monedaId === 2 && tasaBsUsdStored != null) {
+          valorBs = fromStored(Math.round((q * precioCierreStored * tasaBsUsdStored) / 10000));
+          valorUsd = fromStored(q * precioCierreStored);
+        } else if (lote.monedaId === 1 && tasaBsUsdStored != null) {
+          valorBs = fromStored(q * precioCierreStored);
+          valorUsd = fromStored(Math.round((q * precioCierreStored * 10000) / tasaBsUsdStored));
+        } else {
+          valorBs = fromStored(q * precioCierreStored);
+          valorUsd = fromStored(q * precioCierreStored);
+        }
+      }
+
+      return {
+        id: lote.id,
+        accionId: lote.accionId,
+        usuarioId: lote.usuarioId,
+        monedaId: lote.monedaId,
+        accion: lote.accion,
+        moneda: lote.moneda,
+        cantidad: lote.cantidad_disponible,
+        precioCompraPromedio: fromStored(lote.precio_compra),
+        totalAdicionales: adicionalesPorOrigen.get(lote.transaccion_origen_id) || 0,
+        ultimaFecha: lote.fecha_adquisicion,
+        precioCierre: precioCierreStored != null ? fromStored(precioCierreStored) : null,
+        costoBs,
+        costoUsd,
+        valorBs,
+        valorUsd,
+        rendimientoBs: costoBs != null && costoBs > 0 && valorBs != null ? ((valorBs - costoBs) / costoBs) * 100 : null,
+        rendimientoUsd: costoUsd != null && costoUsd > 0 && valorUsd != null ? ((valorUsd - costoUsd) / costoUsd) * 100 : null
+      };
+    });
   },
 
   async obtenerTotalesInvertidos(usuarioId: number) {

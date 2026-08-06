@@ -371,6 +371,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                   <th className="p-4 font-semibold">Cantidad</th>
                   <th className="p-4 font-semibold">Precio x Acción</th>
                   <th className="p-4 font-semibold">Total</th>
+                  <th className="p-4 font-semibold">Rend. Bs.</th>
+                  <th className="p-4 font-semibold">Rend. USD</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-sm">
@@ -378,6 +380,15 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                   const total = item.cantidad * item.precioCompraPromedio;
                   const moneda = item.accion?.moneda?.moneda || 'Bs.';
                   const fmt = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+                  const renderRendimiento = (r: number | null) => {
+                    if (r == null) return <span className="text-slate-600">—</span>;
+                    const positivo = r >= 0;
+                    return (
+                      <span className={`font-mono font-bold ${positivo ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        {positivo ? '+' : ''}{r.toFixed(2)}%
+                      </span>
+                    );
+                  };
                   return (
                     <tr key={item.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="p-4">
@@ -394,6 +405,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                       </td>
                       <td className="p-4 font-mono text-emerald-400 font-bold">
                         {moneda} {fmt(total)}
+                      </td>
+                      <td className="p-4">
+                        {renderRendimiento(item.rendimientoBs)}
+                      </td>
+                      <td className="p-4">
+                        {renderRendimiento(item.rendimientoUsd)}
                       </td>
                     </tr>
                   );
