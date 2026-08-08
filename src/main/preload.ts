@@ -35,5 +35,17 @@ contextBridge.exposeInMainWorld('api', {
     crearPerfil: (data: any) => ipcRenderer.invoke('tarifas:crearPerfil', data),
     agregarRegla: (data: any) => ipcRenderer.invoke('tarifas:agregarRegla', data),
     eliminarRegla: (id: number) => ipcRenderer.invoke('tarifas:eliminarRegla', id)
+  },
+  // Scripts de actualización (BCV/BVC): consulta de estado, relanzado y
+  // suscripción al evento de progreso. onProgreso devuelve la función que
+  // cancela la suscripción.
+  scripts: {
+    obtenerEstado: () => ipcRenderer.invoke('scripts:estado'),
+    ejecutar: () => ipcRenderer.invoke('scripts:ejecutar'),
+    onProgreso: (callback: (estado: any) => void) => {
+      const listener = (_event: any, estado: any) => callback(estado);
+      ipcRenderer.on('scripts:progreso', listener);
+      return () => ipcRenderer.removeListener('scripts:progreso', listener);
+    }
   }
 });

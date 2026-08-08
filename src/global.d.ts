@@ -44,6 +44,24 @@ export interface IAccionarioAPI {
     agregarRegla: (data: any) => Promise<any>;
     eliminarRegla: (id: number) => Promise<any>;
   };
+  scripts: {
+    obtenerEstado: () => Promise<EstadoActualizacion>;
+    ejecutar: () => Promise<void>;
+    onProgreso: (callback: (estado: EstadoActualizacion) => void) => () => void;
+  };
+}
+
+export type EstadoScript = 'pendiente' | 'ejecutando' | 'completado' | 'error';
+
+export interface ScriptProgreso {
+  nombre: string;
+  estado: EstadoScript;
+  detalle?: string;
+}
+
+export interface EstadoActualizacion {
+  scripts: ScriptProgreso[];
+  ejecutando: boolean;
 }
 
 declare global {

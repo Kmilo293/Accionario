@@ -1,34 +1,10 @@
 import { app, BrowserWindow, Menu } from 'electron';
 import path from 'path';
-import { execFile } from 'child_process';
 import { registrarIpcHandlers } from '../../api/handlers/ipc';
+// Runner de scripts de actualización (BCV/BVC) que publica progreso al renderer
+import { ejecutarScriptsAlInicio, registrarScriptsIpc, setMainWindow } from './scripts';
 
 let mainWindow: BrowserWindow | null = null;
-
-function getDatabasePath(): string {
-  if (!app.isPackaged) {
-    return path.join(process.cwd(), 'db', 'AccionarioDB');
-  }
-  return path.join(app.getPath('userData'), 'AccionarioDB');
-}
-
-function ejecutarScriptsAlInicio() {
-  const dbPath = getDatabasePath();
-  const scripts = [
-    path.join(process.cwd(), 'api', 'scripts', 'getBCVDollar.js'),
-    path.join(process.cwd(), 'api', 'scripts', 'scraper.js')
-  ];
-
-  for (const script of scripts) {
-    execFile('node', [script, dbPath], { timeout: 300000 }, (err, stdout, stderr) => {
-      if (err) {
-        console.error(`[script] ${path.basename(script)} falló: ${err.message}`);
-      }
-      if (stdout) console.log(`[script] ${path.basename(script)}: ${stdout}`);
-      if (stderr) console.error(`[script] ${path.basename(script)} stderr: ${stderr}`);
-    });
-  }
-}
 
 function createWindow() {
   // Quitar la barra de menú/herramientas predeterminada
@@ -48,6 +24,8 @@ function createWindow() {
     }
   });
 
+  setMainWindow(mainWindow);
+
   if (process.env.VITE_DEV_SERVER_URL) {
     mainWindow.loadURL(process.env.VITE_DEV_SERVER_URL);
   } else {
@@ -56,12 +34,17 @@ function createWindow() {
 
   mainWindow.on('closed', () => {
     mainWindow = null;
+    // Suelta la referencia para que scripts.ts no intente emitir a una ventana cerrada
+    setMainWindow(null);
   });
 }
 
 app.whenReady().then(() => {
   registrarIpcHandlers();
+  registrarScriptsIpc();
   createWindow();
+  // Dispara la actualización de datos en paralelo al arranque; el progreso
+  // llega al renderer como evento 'scripts:progreso' (ver ScriptsUpdateModal)
   ejecutarScriptsAlInicio();
 
   app.on('activate', () => {
