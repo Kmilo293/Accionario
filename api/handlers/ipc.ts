@@ -20,6 +20,11 @@ export function registrarIpcHandlers() {
     return await accionesService.obtenerHistorialPrecios(accionId, dias);
   });
 
+  ipcMain.handle('acciones:obtenerHistorialGlobal', async (_, dias?: number) => {
+    return await accionesService.obtenerHistorialGlobal(dias);
+  });
+
+
   ipcMain.handle('acciones:crear', async (_, data) => {
     return await accionesService.crear(data);
   });

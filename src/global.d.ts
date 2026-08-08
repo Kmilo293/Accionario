@@ -13,6 +13,8 @@ export interface IAccionarioAPI {
     obtenerTodas: () => Promise<any[]>;
     obtenerPorId: (id: number) => Promise<any>;
     obtenerHistorialPrecios: (data: { accionId: number; dias?: number }) => Promise<any[]>;
+    obtenerCotizaciones: () => Promise<any[]>;
+    obtenerHistorialGlobal: (dias?: number) => Promise<any[]>;
     crear: (data: any) => Promise<any>;
     actualizarPrecio: (data: any) => Promise<any>;
   };

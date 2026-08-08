@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld('api', {
     obtenerTodas: () => ipcRenderer.invoke('acciones:obtenerTodas'),
     obtenerPorId: (id: number) => ipcRenderer.invoke('acciones:obtenerPorId', id),
     obtenerHistorialPrecios: (data: { accionId: number; dias?: number }) => ipcRenderer.invoke('acciones:obtenerHistorialPrecios', data),
+    obtenerCotizaciones: () => ipcRenderer.invoke('acciones:obtenerCotizaciones'),
+    obtenerHistorialGlobal: (dias?: number) => ipcRenderer.invoke('acciones:obtenerHistorialGlobal', dias),
     crear: (data: any) => ipcRenderer.invoke('acciones:crear', data),
     actualizarPrecio: (data: any) => ipcRenderer.invoke('acciones:actualizarPrecio', data)
   },

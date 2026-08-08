@@ -42,6 +42,40 @@ export const accionesService = {
     });
   },
 
+  async obtenerHistorialGlobal(dias: number = 365) {
+    const fechaLimite = new Date();
+    fechaLimite.setDate(fechaLimite.getDate() - dias);
+    const isoLimite = fechaLimite.toISOString().split('T')[0];
+
+    const items = await prisma.historialPrecio.findMany({
+      where: {
+        fecha: {
+          gte: isoLimite
+        }
+      },
+      select: {
+        accionId: true,
+        fecha: true,
+        precioCierre: true
+      },
+      orderBy: {
+        fecha: 'asc'
+      }
+    });
+
+    const agrupado = new Map<number, { accionId: number; historial: { fecha: string; precioCierre: number }[] }>();
+    for (const item of items) {
+      let grupo = agrupado.get(item.accionId);
+      if (!grupo) {
+        grupo = { accionId: item.accionId, historial: [] };
+        agrupado.set(item.accionId, grupo);
+      }
+      grupo.historial.push({ fecha: item.fecha, precioCierre: fromStored(item.precioCierre) });
+    }
+
+    return Array.from(agrupado.values());
+  },
+
   async obtenerHistorialPrecios(accionId: number, dias: number = 365) {
     const fechaLimite = new Date();
     fechaLimite.setDate(fechaLimite.getDate() - dias);
