@@ -76,6 +76,10 @@ export function registrarIpcHandlers() {
     return await transaccionesService.registrarCompra(input);
   });
 
+  ipcMain.handle('transacciones:registrarCompras', async (_, input) => {
+    return await transaccionesService.registrarCompras(input);
+  });
+
   ipcMain.handle('transacciones:emitirDividendo', async (_, input) => {
     return await transaccionesService.emitirDividendo(input);
   });

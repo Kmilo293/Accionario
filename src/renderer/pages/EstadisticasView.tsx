@@ -72,8 +72,9 @@ export const EstadisticasView: React.FC<EstadisticasViewProps> = ({ usuarioId })
       </div>
 
       {/* KPI Cards Grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+      <div className="grid grid-cols-2 sm:grid-cols-2 lg:grid-cols-3 gap-3 sm:gap-5">
         <KpiCard
+          className="order-1 lg:order-none"
           titulo="Total Invertido (Bs.)"
           valor={
             sinTasaVistaBs
@@ -85,6 +86,7 @@ export const EstadisticasView: React.FC<EstadisticasViewProps> = ({ usuarioId })
         />
 
         <KpiCard
+          className="order-2 lg:order-none"
           titulo="Total Invertido (USD)"
           valor={
             sinTasaVistaUsd
@@ -96,6 +98,7 @@ export const EstadisticasView: React.FC<EstadisticasViewProps> = ({ usuarioId })
         />
 
         <KpiCard
+          className="order-5 lg:order-none"
           titulo="Empresas en Cartera"
           valor={
             <>
@@ -107,6 +110,7 @@ export const EstadisticasView: React.FC<EstadisticasViewProps> = ({ usuarioId })
         />
 
         <KpiCard
+          className="order-3 lg:order-none"
           titulo="Patrimonio Actual (Bs.)"
           valor={
             sinTasaPatrimonioBs
@@ -118,6 +122,7 @@ export const EstadisticasView: React.FC<EstadisticasViewProps> = ({ usuarioId })
         />
 
         <KpiCard
+          className="order-4 lg:order-none"
           titulo="Patrimonio Actual (USD)"
           valor={
             sinTasaPatrimonioUsd
@@ -130,6 +135,7 @@ export const EstadisticasView: React.FC<EstadisticasViewProps> = ({ usuarioId })
 
 
         <KpiCard
+          className="order-6 lg:order-none"
           titulo="Total Acciones Poseídas"
           valor={
             <>

@@ -6,13 +6,15 @@ interface KpiCardProps {
   valor: React.ReactNode;
   icon: LucideIcon;
   colorVariant?: 'emerald' | 'blue' | 'purple' | 'amber';
+  className?: string;
 }
 
 export const KpiCard: React.FC<KpiCardProps> = ({
   titulo,
   valor,
   icon: Icon,
-  colorVariant = 'emerald'
+  colorVariant = 'emerald',
+  className = ''
 }) => {
   const colorMap = {
     emerald: {
@@ -40,15 +42,15 @@ export const KpiCard: React.FC<KpiCardProps> = ({
   const currentVariant = colorMap[colorVariant];
 
   return (
-    <div className={`bg-slate-900/60 border border-slate-800/80 rounded-2xl p-6 relative overflow-hidden group ${currentVariant.borderHover} transition-all`}>
+    <div className={`bg-slate-900/60 border border-slate-800/80 rounded-2xl p-4 sm:p-6 relative overflow-hidden group ${currentVariant.borderHover} transition-all ${className}`}>
       <div className={`absolute top-0 right-0 w-24 h-24 rounded-full blur-2xl ${currentVariant.glow} transition-all`} />
       <div className="flex items-center justify-between text-slate-400 mb-3">
         <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">{titulo}</span>
-        <div className={`w-8 h-8 rounded-xl border flex items-center justify-center ${currentVariant.iconBg}`}>
+        <div className={`w-8 h-8 rounded-xl border flex items-center justify-center shrink-0 ${currentVariant.iconBg}`}>
           <Icon size={16} />
         </div>
       </div>
-      <div className="text-2xl font-bold text-white font-mono tracking-tight">
+      <div className="text-xl sm:text-2xl font-bold text-white font-mono tracking-tight">
         {valor}
       </div>
     </div>

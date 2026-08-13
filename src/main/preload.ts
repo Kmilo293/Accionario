@@ -25,6 +25,7 @@ contextBridge.exposeInMainWorld('api', {
   transacciones: {
     obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('transacciones:obtenerPorUsuario', usuarioId),
     registrar: (input: any) => ipcRenderer.invoke('transacciones:registrar', input),
+    registrarCompras: (input: any) => ipcRenderer.invoke('transacciones:registrarCompras', input),
     emitirDividendo: (input: any) => ipcRenderer.invoke('transacciones:emitirDividendo', input)
   },
   monedas: {

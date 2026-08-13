@@ -11,6 +11,20 @@ export interface RegistrarTransaccionInput {
   perfilTarifaId?: number;
 }
 
+export interface RegistrarCompraItemInput {
+  accionId: number;
+  cantidad: number;
+  precioUnitario: number;
+  monedaId: number;
+}
+
+export interface RegistrarComprasInput {
+  usuarioId: number;
+  fecha: string;
+  perfilTarifaId?: number;
+  items: RegistrarCompraItemInput[];
+}
+
 export interface EmitirDividendoInput {
   accionId: number;
   fecha: string;
@@ -110,6 +124,65 @@ async function aplicarTarifasEncadenadas(tx: any, transaccionId: number, tarifaB
   return totalStored;
 }
 
+async function registrarCompraEnTx(tx: any, input: RegistrarTransaccionInput) {
+  if (input.cantidad <= 0) {
+    throw new Error('La cantidad debe ser mayor a 0');
+  }
+
+  const precioUnitarioStored = toStored(input.precioUnitario);
+
+  const transaccion = await tx.transaccion.create({
+    data: {
+      accionId: input.accionId,
+      tipo: "COMPRA",
+      fecha: input.fecha,
+      cantidad: input.cantidad,
+      precioUnitario: precioUnitarioStored,
+      monedaId: input.monedaId,
+      usuarioId: input.usuarioId,
+      perfil_utilizado_id: input.perfilTarifaId ?? null
+    }
+  });
+
+  let totalAdicionalesStored = 0;
+
+  if (input.perfilTarifaId != null) {
+    const reglasBase = await tx.configuracionTarifa.findMany({
+      where: {
+        perfilId: input.perfilTarifaId,
+        tarifaBaseId: null,
+        aplicaA: { in: ['COMPRA', 'AMBOS'] }
+      }
+    });
+
+    const baseStored = input.cantidad * precioUnitarioStored;
+
+    for (const regla of reglasBase) {
+      const montoStored = calcularMonto(regla.tipoCalculo, baseStored, regla.valor);
+      await crearAdicional(tx, transaccion.id, regla, montoStored);
+      totalAdicionalesStored += montoStored;
+      totalAdicionalesStored += await aplicarTarifasEncadenadas(tx, transaccion.id, regla.id, montoStored);
+    }
+  }
+
+  const montoTotalStored = redondear2(input.cantidad * precioUnitarioStored + totalAdicionalesStored);
+  const precioCompraStored = Math.round(montoTotalStored / input.cantidad);
+
+  await tx.inventario.create({
+    data: {
+      transaccion_origen_id: transaccion.id,
+      accionId: input.accionId,
+      usuarioId: input.usuarioId,
+      cantidad_disponible: input.cantidad,
+      precio_compra: precioCompraStored,
+      monedaId: input.monedaId,
+      fecha_adquisicion: input.fecha
+    }
+  });
+
+  return transaccion;
+}
+
 export const transaccionesService = {
   async obtenerPorUsuario(usuarioId: number) {
     const items = await prisma.transaccion.findMany({
@@ -134,59 +207,27 @@ export const transaccionesService = {
       throw new Error('La cantidad debe ser mayor a 0');
     }
 
+    return await prisma.$transaction((tx) => registrarCompraEnTx(tx, input));
+  },
+
+  async registrarCompras(input: RegistrarComprasInput) {
+    if (input.items.length === 0) {
+      throw new Error('No hay ítems para registrar');
+    }
+
     return await prisma.$transaction(async (tx) => {
-      const precioUnitarioStored = toStored(input.precioUnitario);
-
-      const transaccion = await tx.transaccion.create({
-        data: {
-          accionId: input.accionId,
-          tipo: "COMPRA",
-          fecha: input.fecha,
-          cantidad: input.cantidad,
-          precioUnitario: precioUnitarioStored,
-          monedaId: input.monedaId,
-          usuarioId: input.usuarioId,
-          perfil_utilizado_id: input.perfilTarifaId ?? null
-        }
-      });
-
-      let totalAdicionalesStored = 0;
-
-      if (input.perfilTarifaId != null) {
-        const reglasBase = await tx.configuracionTarifa.findMany({
-          where: {
-            perfilId: input.perfilTarifaId,
-            tarifaBaseId: null,
-            aplicaA: { in: ['COMPRA', 'AMBOS'] }
-          }
-        });
-
-        const baseStored = input.cantidad * precioUnitarioStored;
-
-        for (const regla of reglasBase) {
-          const montoStored = calcularMonto(regla.tipoCalculo, baseStored, regla.valor);
-          await crearAdicional(tx, transaccion.id, regla, montoStored);
-          totalAdicionalesStored += montoStored;
-          totalAdicionalesStored += await aplicarTarifasEncadenadas(tx, transaccion.id, regla.id, montoStored);
-        }
+      const registradas = [];
+      for (const item of input.items) {
+        registradas.push(
+          await registrarCompraEnTx(tx, {
+            ...item,
+            fecha: input.fecha,
+            usuarioId: input.usuarioId,
+            perfilTarifaId: input.perfilTarifaId
+          })
+        );
       }
-
-      const montoTotalStored = redondear2(input.cantidad * precioUnitarioStored + totalAdicionalesStored);
-      const precioCompraStored = Math.round(montoTotalStored / input.cantidad);
-
-      await tx.inventario.create({
-        data: {
-          transaccion_origen_id: transaccion.id,
-          accionId: input.accionId,
-          usuarioId: input.usuarioId,
-          cantidad_disponible: input.cantidad,
-          precio_compra: precioCompraStored,
-          monedaId: input.monedaId,
-          fecha_adquisicion: input.fecha
-        }
-      });
-
-      return transaccion;
+      return registradas;
     });
   },
 

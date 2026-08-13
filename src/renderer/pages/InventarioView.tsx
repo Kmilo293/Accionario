@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers, RefreshCw, Building2, TrendingUp, Plus, X, DollarSign, ArrowLeftRight, FileText, Coins } from 'lucide-react';
+import { Layers, RefreshCw, Building2, TrendingUp, Plus, X, DollarSign, ArrowLeftRight, FileText, Coins, ShoppingCart, Trash2 } from 'lucide-react';
 
 interface InventarioViewProps {
   usuarioId: number;
@@ -33,6 +33,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
   const [formPerfilId, setFormPerfilId] = useState<number | ''>('');
   const [perfiles, setPerfiles] = useState<any[]>([]);
   const [formError, setFormError] = useState('');
+  const [carrito, setCarrito] = useState<any[]>([]);
 
   const [modalVenta, setModalVenta] = useState<any | null>(null);
   const [formVentaCantidad, setFormVentaCantidad] = useState('');
@@ -82,6 +83,17 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     0
   );
 
+  const totalesPorMoneda = (() => {
+    const map = new Map<string, number>();
+    for (const item of carrito) {
+      const moneda = item.accion?.moneda?.moneda || 'Bs.';
+      map.set(moneda, (map.get(moneda) || 0) + item.cantidad * item.precio);
+    }
+    return Array.from(map.entries());
+  })();
+
+  const fmtMoneda = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+
   const abrirModal = async () => {
     setFormAccionId('');
     setFormCantidad('');
@@ -89,6 +101,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     setFormFecha(fechaHoy());
     setFormPerfilId('');
     setFormError('');
+    setCarrito([]);
     try {
       if (window.api?.acciones) {
         const data = await window.api.acciones.obtenerTodas();
@@ -104,29 +117,45 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     setModalAbierto(true);
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const agregarAlCarrito = () => {
     setFormError('');
-
     if (!formAccionId) { setFormError('Selecciona una acción'); return; }
     const cantidad = parseInt(formCantidad);
     if (!cantidad || cantidad <= 0) { setFormError('Cantidad inválida'); return; }
     const precio = parseFloat(formPrecio);
     if (!precio || precio <= 0) { setFormError('Precio inválido'); return; }
+    const accion = acciones.find((a) => a.id === formAccionId);
+    setCarrito([...carrito, { accionId: formAccionId, accion, cantidad, precio }]);
+    setFormAccionId('');
+    setFormCantidad('');
+    setFormPrecio('');
+  };
+
+  const quitarDelCarrito = (index: number) => {
+    setCarrito(carrito.filter((_, i) => i !== index));
+  };
+
+  const confirmarCompra = async () => {
+    setFormError('');
+    if (carrito.length === 0) { setFormError('Agrega al menos un ítem a la lista'); return; }
     if (!formFecha) { setFormError('Selecciona una fecha'); return; }
 
     setEnviando(true);
     try {
-      const accion = acciones.find((a) => a.id === formAccionId);
-      const monedaId = accion?.moneda?.id || 1;
       if (window.api?.transacciones) {
-        await window.api.transacciones.registrar({
-          accionId: formAccionId,
-          tipo: 'COMPRA',
+        const items = carrito.map((item) => {
+          const monedaId = item.accion?.moneda?.id || 1;
+          return {
+            accionId: item.accionId,
+            cantidad: item.cantidad,
+            precioUnitario: item.precio,
+            monedaId
+          };
+        });
+
+        await window.api.transacciones.registrarCompras({
+          items,
           fecha: formFecha,
-          cantidad,
-          precioUnitario: precio,
-          monedaId,
           usuarioId,
           perfilTarifaId: formPerfilId ? Number(formPerfilId) : undefined
         });
@@ -437,7 +466,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
           onClick={() => setModalAbierto(false)}
         >
           <div
-            className="rounded-2xl p-5 sm:p-7 w-full max-w-md space-y-5 border border-slate-700/80 shadow-2xl my-auto"
+            className="rounded-2xl p-5 sm:p-7 w-full max-w-3xl space-y-5 border border-slate-700/80 shadow-2xl my-auto"
             style={{ background: 'rgba(15, 23, 42, 0.95)' }}
             onClick={(e) => e.stopPropagation()}
           >
@@ -448,7 +477,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                 </div>
                 <div>
                   <h2 className="text-lg font-bold text-white leading-tight">Registrar Compra</h2>
-                  <p className="text-xs text-slate-400">Agregar acciones al inventario</p>
+                  <p className="text-xs text-slate-400">Agrega los ítems a la lista y compra todo junto</p>
                 </div>
               </div>
               <button
@@ -459,83 +488,163 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="space-y-4">
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Acción</label>
-                <select
-                  value={formAccionId}
-                  onChange={(e) => setFormAccionId(Number(e.target.value))}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 appearance-none"
+            <div className="grid grid-cols-1 md:grid-cols-5 gap-5">
+              <div className="md:col-span-2 space-y-4">
+                <div>
+                  <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Acción</label>
+                  <select
+                    value={formAccionId}
+                    onChange={(e) => setFormAccionId(Number(e.target.value))}
+                    className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 appearance-none"
+                  >
+                    <option value="">Seleccionar acción...</option>
+                    {acciones.map((a) => (
+                      <option key={a.id} value={a.id}>{a.simbolo} - {a.nombre}</option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Cantidad</label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      value={formCantidad}
+                      onChange={(e) => setFormCantidad(e.target.value)}
+                      placeholder="Ej: 100"
+                      className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Precio Unitario</label>
+                    <input
+                      type="number"
+                      min="0.0001"
+                      step="0.0001"
+                      value={formPrecio}
+                      onChange={(e) => setFormPrecio(e.target.value)}
+                      placeholder="Ej: 125.5050"
+                      className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={agregarAlCarrito}
+                  className="w-full flex items-center justify-center gap-2 bg-slate-800 hover:bg-slate-700 active:scale-[0.98] text-slate-200 border border-slate-700 font-semibold text-xs py-2.5 rounded-xl transition-all"
                 >
-                  <option value="">Seleccionar acción...</option>
-                  {acciones.map((a) => (
-                    <option key={a.id} value={a.id}>{a.simbolo} - {a.nombre}</option>
-                  ))}
-                </select>
+                  <Plus size={14} className="text-emerald-400" /> Agregar a la lista
+                </button>
+
+                <div className="border-t border-slate-800 pt-4 space-y-4">
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Fecha</label>
+                    <input
+                      type="date"
+                      value={formFecha}
+                      onChange={(e) => setFormFecha(e.target.value)}
+                      className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
+                    />
+                  </div>
+
+                  <div>
+                    <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Perfil de Comisiones</label>
+                    <select
+                      value={formPerfilId}
+                      onChange={(e) => setFormPerfilId(e.target.value ? Number(e.target.value) : '')}
+                      className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 appearance-none"
+                    >
+                      <option value="">Sin perfil</option>
+                      {perfiles.map((p) => (
+                        <option key={p.id} value={p.id}>{p.nombre}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
               </div>
 
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Cantidad</label>
-                <input
-                  type="number"
-                  min="1"
-                  step="1"
-                  value={formCantidad}
-                  onChange={(e) => setFormCantidad(e.target.value)}
-                  placeholder="Ej: 100"
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
+              <div className="md:col-span-3 flex flex-col min-h-0">
+                <div className="flex items-center gap-2 pb-2">
+                  <ShoppingCart size={14} className="text-emerald-400" />
+                  <span className="text-xs font-semibold text-white uppercase tracking-wider">Lista de Compra</span>
+                  <span className="text-xs text-slate-500 font-mono ml-auto">{carrito.length} {carrito.length === 1 ? 'ítem' : 'ítems'}</span>
+                </div>
 
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Precio Unitario (Bs.)</label>
-                <input
-                  type="number"
-                  min="0.0001"
-                  step="0.0001"
-                  value={formPrecio}
-                  onChange={(e) => setFormPrecio(e.target.value)}
-                  placeholder="Ej: 125.5050"
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
+                <div className="max-h-64 overflow-y-auto space-y-2 pr-1 flex-1">
+                  {carrito.length === 0 ? (
+                    <div className="p-8 text-center text-slate-500 text-xs border border-dashed border-slate-800 rounded-xl">
+                      Aún no has agregado acciones. Usa el formulario de la izquierda.
+                    </div>
+                  ) : (
+                    carrito.map((item, idx) => {
+                      const moneda = item.accion?.moneda?.moneda || 'Bs.';
+                      return (
+                        <div key={idx} className="bg-slate-900/70 border border-slate-800 rounded-xl px-3.5 py-3 flex items-center gap-3">
+                          <span className="font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-1 rounded-lg text-[11px] font-mono shrink-0">
+                            {item.accion?.simbolo}
+                          </span>
+                          <div className="text-[11px] text-slate-400 leading-tight min-w-0">
+                            <div>
+                              <span className="text-white font-semibold font-mono">{item.cantidad.toLocaleString()}</span> acciones
+                            </div>
+                            <div className="font-mono">{moneda} {item.precio.toFixed(4)} / acción</div>
+                          </div>
+                          <div className="ml-auto flex items-center gap-2 shrink-0">
+                            <span className="font-mono font-bold text-emerald-300 text-sm">
+                              {moneda} {fmtMoneda(item.cantidad * item.precio)}
+                            </span>
+                            <button
+                              onClick={() => quitarDelCarrito(idx)}
+                              className="text-slate-500 hover:text-rose-400 p-1.5 rounded-lg hover:bg-rose-500/10 transition-colors"
+                              title="Quitar de la lista"
+                            >
+                              <Trash2 size={14} />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
 
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Fecha</label>
-                <input
-                  type="date"
-                  value={formFecha}
-                  onChange={(e) => setFormFecha(e.target.value)}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20"
-                />
-              </div>
+                {carrito.length > 0 && (
+                  <div className="border-t border-slate-800 pt-3 mt-3 space-y-1.5">
+                    {totalesPorMoneda.map(([moneda, total]) => (
+                      <div key={moneda} className="flex justify-between text-xs">
+                        <span className="text-slate-400">Subtotal ({moneda})</span>
+                        <span className="font-mono font-bold text-white">{moneda} {fmtMoneda(total)}</span>
+                      </div>
+                    ))}
+                    <div className="flex justify-between text-sm pt-1.5 border-t border-slate-800/60">
+                      <span className="text-slate-300 font-semibold">Total</span>
+                      <div className="flex gap-2.5">
+                        {totalesPorMoneda.map(([moneda, total]) => (
+                          <span key={moneda} className="font-mono font-bold text-emerald-300">
+                            {moneda} {fmtMoneda(total)}
+                          </span>
+                        ))}
+                      </div>
+                    </div>
+                  </div>
+                )}
 
-              <div>
-                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Perfil de Comisiones</label>
-                <select
-                  value={formPerfilId}
-                  onChange={(e) => setFormPerfilId(e.target.value ? Number(e.target.value) : '')}
-                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-emerald-500 focus:ring-2 focus:ring-emerald-500/20 appearance-none"
+                {formError && (
+                  <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-lg mt-3">{formError}</div>
+                )}
+
+                <button
+                  type="button"
+                  disabled={enviando || carrito.length === 0}
+                  onClick={confirmarCompra}
+                  className="w-full mt-3 bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-xs py-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
                 >
-                  <option value="">Sin perfil</option>
-                  {perfiles.map((p) => (
-                    <option key={p.id} value={p.id}>{p.nombre}</option>
-                  ))}
-                </select>
+                  {enviando ? 'Registrando compras...' : `Comprar${carrito.length > 0 ? ` (${carrito.length} ${carrito.length === 1 ? 'ítem' : 'ítems'})` : ''}`}
+                </button>
               </div>
-
-              {formError && (
-                <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-lg">{formError}</div>
-              )}
-
-              <button
-                type="submit"
-                disabled={enviando}
-                className="w-full bg-emerald-600 hover:bg-emerald-500 active:scale-[0.98] text-white font-bold text-xs py-3 rounded-xl transition-all disabled:opacity-50 disabled:cursor-not-allowed"
-              >
-                {enviando ? 'Registrando...' : 'Registrar Compra'}
-              </button>
-            </form>
+            </div>
           </div>
         </div>,
         document.body

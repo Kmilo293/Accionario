@@ -33,6 +33,7 @@ export interface IAccionarioAPI {
   transacciones: {
     obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
     registrar: (input: any) => Promise<any>;
+    registrarCompras: (input: any) => Promise<any[]>;
     emitirDividendo: (input: any) => Promise<any>;
   };
   monedas: {

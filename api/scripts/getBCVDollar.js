@@ -1,5 +1,5 @@
 const path = require('path');
-const sqlite3 = require(path.join(__dirname, '..', '..', 'db', 'SQLite', 'node_modules', 'sqlite3')).verbose();
+const sqlite3 = require('sqlite3');
 
 const DB_PATH = process.argv[2] || path.join(__dirname, '..', '..', 'db', 'AccionarioDB');
 const db = new sqlite3.Database(DB_PATH, (err) => {
