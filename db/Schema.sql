@@ -221,4 +221,5 @@ INSERT INTO acciones (simbolo, nombre, sector, descripcion, moneda_id) VALUES
 ('RST.B', 'Ron Santa Teresa Clase B', 'Bebidas', 'Destilería de ron y licores con extensa trayectoria en el mercado nacional e internacional (Clase B).', 1),
 ('SVS', 'Siderúrgica Venezolana', 'Siderúrgico', 'Siderúrgica Venezolana, empresa productora de acero, cabillas e insumos para la industria.', 1),
 ('TDV.D', 'CANTV Clase D', 'Telecomunicaciones', 'Compañía operadora estatal de servicios de telefonía fija, móvil e internet.', 1),
-('TPG', 'Telares de Palo Grande', 'Textil', 'Industria manufacturera dedicada a la producción de telas y productos textiles.', 1);
+('TPG', 'Telares de Palo Grande', 'Textil', 'Industria manufacturera dedicada a la producción de telas y productos textiles.', 1),
+('VNA.B', 'Venealternativa, C.A.','Servicios Financieros','Empresa orientada a soluciones de financiamiento, inversión e intermediación en el mercado alternativo de valores venezolano.', 1);
