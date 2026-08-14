@@ -64,19 +64,18 @@ export const TransaccionesView: React.FC<TransaccionesViewProps> = ({ usuarioId 
                   <th className="p-4 font-semibold">Símbolo</th>
                   <th className="p-4 text-right font-semibold">Cant.</th>
                   <th className="p-4 text-right font-semibold">P. Unit.</th>
-                  <th className="p-4 text-right font-semibold">Total Bruto</th>
+                  <th className="p-4 text-right font-semibold">Total Neto</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-sm">
                 {transacciones.map((tx) => {
-                  const totalBruto = tx.cantidad * tx.precioUnitario;
                   return (
                     <tr key={tx.id} className="hover:bg-slate-800/40 transition-colors">
                       <td className="p-4 font-mono text-slate-400 text-xs">{tx.fecha}</td>
                       <td className="p-4">
                         <span
                           className={`px-2.5 py-0.5 rounded-md text-[11px] font-bold font-mono border ${
-                            tx.tipo === 'COMPRA'
+                            tx.tipo === 'VENTA'
                               ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/20'
                               : 'bg-rose-500/10 text-rose-400 border-rose-500/20'
                           }`}
@@ -89,8 +88,8 @@ export const TransaccionesView: React.FC<TransaccionesViewProps> = ({ usuarioId 
                       <td className="p-4 text-right font-mono text-slate-300">
                         Bs. {tx.precioUnitario.toFixed(2)}
                       </td>
-                      <td className="p-4 text-right font-mono font-bold text-white">
-                        Bs. {totalBruto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                      <td className={`p-4 text-right font-mono font-bold ${tx.tipo === 'VENTA' ? 'text-emerald-400' : 'text-rose-400'}`}>
+                        Bs. {tx.totalNeto.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </td>
                     </tr>
                   );

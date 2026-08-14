@@ -33,6 +33,7 @@ CREATE TABLE "acciones" (
   "sector" VARCHAR(100) NOT NULL,
   "descripcion" TEXT NOT NULL,
   "moneda_id" INTEGER NOT NULL,
+  "fecha_ultimo_precio" TEXT,
   FOREIGN KEY ("moneda_id") REFERENCES "monedas" ("id") ON DELETE CASCADE
 );
 
@@ -67,6 +68,7 @@ CREATE TABLE "inventario" (
   "precio_compra" INTEGER NOT NULL, 
   "moneda_id" INTEGER NOT NULL,
   "fecha_adquisicion" TEXT NOT NULL,
+  "is_deletable" BOOLEAN NOT NULL DEFAULT TRUE,
   FOREIGN KEY ("usuario_id") REFERENCES "usuarios" ("id") ON DELETE CASCADE,
   FOREIGN KEY ("accion_id") REFERENCES "acciones" ("id") ON DELETE CASCADE,
   FOREIGN KEY ("moneda_id") REFERENCES "monedas" ("id") ON DELETE CASCADE

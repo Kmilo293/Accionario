@@ -80,6 +80,14 @@ export function registrarIpcHandlers() {
     return await transaccionesService.registrarCompras(input);
   });
 
+  ipcMain.handle('transacciones:registrarVenta', async (_, input) => {
+    return await transaccionesService.registrarVenta(input);
+  });
+
+  ipcMain.handle('transacciones:registrarVentas', async (_, input) => {
+    return await transaccionesService.registrarVentas(input);
+  });
+
   ipcMain.handle('transacciones:emitirDividendo', async (_, input) => {
     return await transaccionesService.emitirDividendo(input);
   });

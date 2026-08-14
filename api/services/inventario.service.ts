@@ -4,7 +4,7 @@ import { fromStored } from '../utils/precision';
 export const inventarioService = {
   async obtenerPorUsuario(usuarioId: number) {
     const lotes = await prisma.inventario.findMany({
-      where: { usuarioId },
+      where: { usuarioId, cantidad_disponible: { gt: 0 } },
       include: {
         accion: {
           include: {
@@ -98,6 +98,7 @@ export const inventarioService = {
         accion: lote.accion,
         moneda: lote.moneda,
         cantidad: lote.cantidad_disponible,
+        isDeletable: lote.is_deletable,
         precioCompraPromedio: fromStored(lote.precio_compra),
         totalAdicionales: adicionalesPorOrigen.get(lote.transaccion_origen_id) || 0,
         ultimaFecha: lote.fecha_adquisicion,

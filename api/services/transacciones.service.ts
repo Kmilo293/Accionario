@@ -1,6 +1,8 @@
 import { prisma } from '../client';
 import { fromStored, toStored } from '../utils/precision';
 
+
+//Inputs
 export interface RegistrarTransaccionInput {
   accionId: number;
   fecha: string;
@@ -25,6 +27,30 @@ export interface RegistrarComprasInput {
   items: RegistrarCompraItemInput[];
 }
 
+export interface RegistrarVentaInput {
+  loteId: number;
+  usuarioId: number;
+  fecha: string;
+  cantidad: number;
+  precioUnitario: number;
+  monedaId: number;
+  perfilTarifaId?: number;
+}
+
+export interface RegistrarVentaItemInput {
+  accionId: number;
+  cantidad: number;
+  precioUnitario: number;
+  monedaId: number;
+}
+
+export interface RegistrarVentasInput {
+  usuarioId: number;
+  fecha: string;
+  perfilTarifaId?: number;
+  items: RegistrarVentaItemInput[];
+}
+
 export interface EmitirDividendoInput {
   accionId: number;
   fecha: string;
@@ -35,6 +61,7 @@ export interface EmitirDividendoInput {
   porcentaje?: number;
 }
 
+//Auxiliares
 interface LoteReparto {
   loteId: number;
   cantidad: number;
@@ -70,9 +97,18 @@ function repartirProRata(lotes: LoteReparto[], totalNuevas: number): Map<number,
 
 function mapTransaccion(tx: any) {
   if (!tx) return tx;
+  const precio = fromStored(tx.precioUnitario);
+  const totalBruto = tx.cantidad * precio;
+  const comisiones = (tx.adicionales || []).reduce((acc: number, ad: any) => acc + fromStored(ad.montoCalculado), 0);
+  const totalNeto = tx.tipo === 'VENTA'
+    ? totalBruto - comisiones
+    : totalBruto + comisiones;
+
   return {
     ...tx,
-    precioUnitario: fromStored(tx.precioUnitario),
+    precioUnitario: precio,
+    totalBruto,
+    totalNeto,
     adicionales: tx.adicionales?.map((ad: any) => ({
       ...ad,
       montoCalculado: fromStored(ad.montoCalculado),
@@ -103,6 +139,26 @@ async function crearAdicional(tx: any, transaccionId: number, regla: any, montoS
       montoCalculado: montoStored
     }
   });
+}
+
+async function aplicarTarifasOperacion(tx: any, transaccionId: number, perfilTarifaId: number, aplicaA: string[], baseStored: number): Promise<number> {
+  let totalStored = 0;
+  const reglasBase = await tx.configuracionTarifa.findMany({
+    where: {
+      perfilId: perfilTarifaId,
+      tarifaBaseId: null,
+      aplicaA: { in: aplicaA }
+    }
+  });
+
+  for (const regla of reglasBase) {
+    const montoStored = calcularMonto(regla.tipoCalculo, baseStored, regla.valor);
+    await crearAdicional(tx, transaccionId, regla, montoStored);
+    totalStored += montoStored;
+    totalStored += await aplicarTarifasEncadenadas(tx, transaccionId, regla.id, montoStored);
+  }
+
+  return totalStored;
 }
 
 async function aplicarTarifasEncadenadas(tx: any, transaccionId: number, tarifaBaseId: number, montoBaseStored: number, visitados = new Set<number>()): Promise<number> {
@@ -147,22 +203,13 @@ async function registrarCompraEnTx(tx: any, input: RegistrarTransaccionInput) {
   let totalAdicionalesStored = 0;
 
   if (input.perfilTarifaId != null) {
-    const reglasBase = await tx.configuracionTarifa.findMany({
-      where: {
-        perfilId: input.perfilTarifaId,
-        tarifaBaseId: null,
-        aplicaA: { in: ['COMPRA', 'AMBOS'] }
-      }
-    });
-
-    const baseStored = input.cantidad * precioUnitarioStored;
-
-    for (const regla of reglasBase) {
-      const montoStored = calcularMonto(regla.tipoCalculo, baseStored, regla.valor);
-      await crearAdicional(tx, transaccion.id, regla, montoStored);
-      totalAdicionalesStored += montoStored;
-      totalAdicionalesStored += await aplicarTarifasEncadenadas(tx, transaccion.id, regla.id, montoStored);
-    }
+    totalAdicionalesStored = await aplicarTarifasOperacion(
+      tx,
+      transaccion.id,
+      input.perfilTarifaId,
+      ['COMPRA', 'AMBOS'],
+      input.cantidad * precioUnitarioStored
+    );
   }
 
   const montoTotalStored = redondear2(input.cantidad * precioUnitarioStored + totalAdicionalesStored);
@@ -177,6 +224,67 @@ async function registrarCompraEnTx(tx: any, input: RegistrarTransaccionInput) {
       precio_compra: precioCompraStored,
       monedaId: input.monedaId,
       fecha_adquisicion: input.fecha
+    }
+  });
+
+  return transaccion;
+}
+
+async function registrarVentaEnTx(tx: any, input: RegistrarVentaInput) {
+  if (input.cantidad <= 0) {
+    throw new Error('La cantidad debe ser mayor a 0');
+  }
+
+  const lote = await tx.inventario.findUnique({
+    where: { id: input.loteId }
+  });
+
+  if (!lote) {
+    throw new Error('Lote no encontrado');
+  }
+  if (lote.usuarioId !== input.usuarioId) {
+    throw new Error('El lote no pertenece al usuario');
+  }
+  if (input.fecha < lote.fecha_adquisicion) {
+    throw new Error('La fecha de venta no puede ser anterior a la fecha de adquisición del lote');
+  }
+  if (lote.cantidad_disponible < input.cantidad) {
+    throw new Error(`Cantidad insuficiente en el lote (disponible: ${lote.cantidad_disponible})`);
+  }
+
+  const precioUnitarioStored = toStored(input.precioUnitario);
+
+  const transaccion = await tx.transaccion.create({
+    data: {
+      accionId: lote.accionId,
+      tipo: 'VENTA',
+      fecha: input.fecha,
+      cantidad: input.cantidad,
+      precioUnitario: precioUnitarioStored,
+      monedaId: input.monedaId,
+      usuarioId: input.usuarioId,
+      perfil_utilizado_id: input.perfilTarifaId ?? null,
+      lote_afectado_id: lote.id
+    }
+  });
+
+  if (input.perfilTarifaId != null) {
+    await aplicarTarifasOperacion(
+      tx,
+      transaccion.id,
+      input.perfilTarifaId,
+      ['VENTA', 'AMBOS'],
+      input.cantidad * precioUnitarioStored
+    );
+  }
+
+  const nuevaCantidad = lote.cantidad_disponible - input.cantidad;
+
+  await tx.inventario.update({
+    where: { id: lote.id },
+    data: {
+      cantidad_disponible: nuevaCantidad,
+      is_deletable: false
     }
   });
 
@@ -227,6 +335,79 @@ export const transaccionesService = {
           })
         );
       }
+      return registradas;
+    });
+  },
+
+  async registrarVenta(input: RegistrarVentaInput) {
+    if (input.cantidad <= 0) {
+      throw new Error('La cantidad debe ser mayor a 0');
+    }
+
+    return await prisma.$transaction((tx) => registrarVentaEnTx(tx, input));
+  },
+
+  async registrarVentas(input: RegistrarVentasInput) {
+    if (input.items.length === 0) {
+      throw new Error('No hay ítems para vender');
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      const registradas = [];
+      const planes = [];
+
+      for (const item of input.items) {
+        if (item.cantidad <= 0) {
+          throw new Error('La cantidad debe ser mayor a 0');
+        }
+
+        const lotes = await tx.inventario.findMany({
+          where: {
+            accionId: item.accionId,
+            usuarioId: input.usuarioId,
+            cantidad_disponible: { gt: 0 },
+            fecha_adquisicion: { lte: input.fecha }
+          },
+          orderBy: [{ precio_compra: 'asc' }, { id: 'asc' }]
+        });
+
+        const disponible = lotes.reduce((acc, l) => acc + l.cantidad_disponible, 0);
+        if (disponible < item.cantidad) {
+          const accion = await tx.accion.findUnique({
+            where: { id: item.accionId },
+            select: { simbolo: true }
+          });
+          throw new Error(
+            `Sin acciones suficientes para vender ${item.cantidad} de ${accion?.simbolo ?? `acción #${item.accionId}`} ` +
+            `(disponible: ${disponible})`
+          );
+        }
+
+        planes.push({ item, lotes });
+      }
+
+      for (const { item, lotes } of planes) {
+        let restante = item.cantidad;
+        for (const lote of lotes) {
+          if (restante <= 0) break;
+
+          const aVender = Math.min(restante, lote.cantidad_disponible);
+          restante -= aVender;
+
+          registradas.push(
+            await registrarVentaEnTx(tx, {
+              loteId: lote.id,
+              usuarioId: input.usuarioId,
+              fecha: input.fecha,
+              cantidad: aVender,
+              precioUnitario: item.precioUnitario,
+              monedaId: item.monedaId,
+              perfilTarifaId: input.perfilTarifaId
+            })
+          );
+        }
+      }
+
       return registradas;
     });
   },

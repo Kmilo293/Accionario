@@ -127,11 +127,6 @@ export const InicioUsuariosView: React.FC<InicioUsuariosViewProps> = ({ onSelecc
             ))
           )}
         </div>
-
-        <div className="pt-1.5 border-t border-slate-800/80 text-center flex items-center justify-center gap-1.5 text-[10px] text-slate-500">
-          <ShieldCheck size={13} className="text-emerald-500 shrink-0" />
-          <span className="truncate">SQLite local & Prisma ORM</span>
-        </div>
       </div>
     </div>
   );

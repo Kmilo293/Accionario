@@ -5,9 +5,22 @@ const sqlite3 = require('sqlite3');
 const DB_PATH = process.argv[2] || path.join(__dirname, '..', '..', 'db', 'AccionarioDB');
 const db = new sqlite3.Database(DB_PATH);
 
-// Rango de fechas por defecto: desde el año 2026 hasta el día de hoy
-const FECHA_MIN = '2026-01-01'; 
-const FECHA_MAX = new Date().toISOString().split('T')[0];
+// Rango de fechas por defecto: desde el año 2026 hasta el día de hoy (hora local)
+const now = new Date();
+const year = now.getFullYear();
+const month = String(now.getMonth() + 1).padStart(2, '0');
+const day = String(now.getDate()).padStart(2, '0');
+const FECHA_MAX = `${year}-${month}-${day}`;
+const FECHA_MIN = '2026-01-01';
+
+/**
+ * Suma días a una fecha ISO 'YYYY-MM-DD'
+ */
+function sumarDias(fechaISO, dias) {
+    const [y, m, d] = fechaISO.split('-').map(Number);
+    const dt = new Date(y, m - 1, d + dias);
+    return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
 
 /**
  * Convierte fechas del formato 'DD/MM/YYYY' o 'YYYY-MM-DD' a formato Estándar ISO 'YYYY-MM-DD'
@@ -60,46 +73,16 @@ async function fetchPage(simbolo, minDate, maxDate, page = 0) {
     return await res.json();
 }
 
-/**
- * Prepara la tabla e índices requeridos en SQLite según Schema.sql
- */
-async function inicializarBaseDatos() {
-    return new Promise((resolve, reject) => {
-        db.serialize(() => {
-            db.run(`
-                CREATE TABLE IF NOT EXISTS historial_precios (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT,
-                    accion_id INTEGER NOT NULL,
-                    fecha TEXT NOT NULL,
-                    precio_cierre INTEGER NOT NULL,
-                    moneda_id INTEGER NOT NULL,
-                    FOREIGN KEY (accion_id) REFERENCES acciones (id),
-                    FOREIGN KEY (moneda_id) REFERENCES monedas (id)
-                )
-            `);
-
-            db.run(`
-                CREATE UNIQUE INDEX IF NOT EXISTS idx_historial_precios_accion_fecha 
-                ON historial_precios(accion_id, fecha)
-            `, (err) => {
-                if (err) reject(err);
-                else resolve();
-            });
-        });
-    });
-}
-
 (async () => {
     console.log('===============================================================');
     console.log(' SCRAPER DE PRECIOS HISTORICOS - BOLSA DE VALORES DE CARACAS');
     console.log('===============================================================');
     console.log(` Periodo de busqueda: ${FECHA_MIN} -> ${FECHA_MAX}`);
 
-    await inicializarBaseDatos();
 
     // Extraer empresas registradas en la tabla 'acciones'
     const acciones = await new Promise((resolve, reject) => {
-        db.all("SELECT id, simbolo, moneda_id FROM acciones", (err, rows) => {
+        db.all("SELECT id, simbolo, moneda_id, fecha_ultimo_precio FROM acciones", (err, rows) => {
             if (err) reject(err); else resolve(rows);
         });
     });
@@ -109,34 +92,47 @@ async function inicializarBaseDatos() {
     let totalGlobalInsertados = 0;
 
     for (const accion of acciones) {
+
+        if(accion.fecha_ultimo_precio === FECHA_MAX){
+            continue;
+        }
+
         process.stdout.write(` Procesando [${accion.simbolo.padEnd(7)}] ... `);
         try {
-            // No re-descargar períodos ya guardados: usar como fecha mínima la última fecha existente en BD
-            const maxRow = await new Promise((resolve, reject) => {
-                db.get("SELECT MAX(fecha) AS max_fecha FROM historial_precios WHERE accion_id = ?", [accion.id], (err, row) => {
-                    if (err) reject(err); else resolve(row);
-                });
-            });
-            const fechaMinAccion = maxRow?.max_fecha || FECHA_MIN;
+            // Consulta incremental: desde el día posterior a la última fecha registrada.
+            // Si no hay fecha previa, se consulta desde FECHA_MIN para garantizar integridad.
 
-            // Consulta inicial para obtener número total de páginas
+
+            const fechaMinAccion = accion.fecha_ultimo_precio
+                ? sumarDias(accion.fecha_ultimo_precio, 1)
+                : FECHA_MIN;
+
+            // Consulta inicial para obtener número total de páginas y registros
             const dataPage0 = await fetchPage(accion.simbolo, fechaMinAccion, FECHA_MAX, 0);
             const hayDatos = dataPage0 && Array.isArray(dataPage0.historico) && dataPage0.historico.length > 0;
 
             if (!hayDatos) {
-                console.log(`WARN: Sin operaciones nuevas desde ${fechaMinAccion}.`);
+                console.log(`WARN: Sin operaciones en el período.`);
                 continue;
             }
 
-            // La BVC a veces devuelve pages=0 cuando los datos caben en una sola página;
-            // el indicador real de datos es historico.length
-            const totalPages = (dataPage0?.pagination?.pages || 1);
+            // En la API de la BVC, pagination.total indica el número total de registros (10 por página).
+            // pagination.pages devuelve el índice máximo de página (ej: 18 para 185 registros).
+            // Por ende, la cantidad total de páginas es Math.ceil(total / 10) o pages + 1.
+            const totalRecords = dataPage0?.pagination?.total || dataPage0.historico.length;
+            const totalPages = totalRecords > 0
+                ? Math.ceil(totalRecords / 10)
+                : (dataPage0?.pagination?.pages !== undefined ? dataPage0.pagination.pages + 1 : 1);
 
             // Descarga concurrente por lotes de 10 páginas para maximizar velocidad
             const BATCH_SIZE = 10;
             const allItems = [];
 
-            for (let p = 0; p < totalPages; p += BATCH_SIZE) {
+            // Añadir los items de la página 0 ya obtenidos
+            allItems.push(...dataPage0.historico);
+
+            // Descargar las páginas restantes a partir de la página 1
+            for (let p = 1; p < totalPages; p += BATCH_SIZE) {
                 const batch = [];
                 for (let i = p; i < Math.min(p + BATCH_SIZE, totalPages); i++) {
                     batch.push(fetchPage(accion.simbolo, fechaMinAccion, FECHA_MAX, i));
@@ -173,8 +169,11 @@ async function inicializarBaseDatos() {
                 db.serialize(() => {
                     db.run("BEGIN TRANSACTION");
                     const stmt = db.prepare(`
-                        INSERT OR IGNORE INTO historial_precios (accion_id, fecha, precio_cierre, moneda_id)
+                        INSERT INTO historial_precios (accion_id, fecha, precio_cierre, moneda_id)
                         VALUES (?, ?, ?, ?)
+                        ON CONFLICT(accion_id, fecha) DO UPDATE SET
+                            precio_cierre = excluded.precio_cierre,
+                            moneda_id = excluded.moneda_id
                     `);
 
                     for (const reg of registrosFinales) {
@@ -189,17 +188,30 @@ async function inicializarBaseDatos() {
                 });
             });
 
-            console.log(`OK: ${registrosFinales.length} dias historicos guardados.`);
+            console.log(`OK: ${registrosFinales.length} dias historicos procesados.`);
             totalGlobalInsertados += registrosFinales.length;
+
+            // Actualizar fecha_ultimo_precio con la fecha más reciente procesada
+            const maxFecha = registrosFinales.reduce((acc, r) => (r.fecha > acc ? r.fecha : acc), '');
+            if (maxFecha) {
+                await new Promise((resolve, reject) => {
+                    db.run(
+                        "UPDATE acciones SET fecha_ultimo_precio = ? WHERE id = ?",
+                        [maxFecha, accion.id],
+                        (err) => {
+                            if (err) reject(err);
+                            else resolve();
+                        }
+                    );
+                });
+            }
 
         } catch (err) {
             console.log(`ERROR extrayendo datos: ${err.message}`);
         }
     }
 
-    console.log('===============================================================');
-    console.log(' Proceso completado exitosamente!');
-    console.log(` Total de registros nuevos insertados en DB: ${totalGlobalInsertados}`);
-    console.log('===============================================================');
+
+    console.log('Precios descargados correctamente');
     db.close();
 })();
