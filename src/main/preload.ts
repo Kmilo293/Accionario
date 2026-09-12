@@ -20,7 +20,8 @@ contextBridge.exposeInMainWorld('api', {
     obtenerEmpresasEnCartera: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerEmpresasEnCartera', usuarioId),
     obtenerTotalAcciones: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerTotalAcciones', usuarioId),
     obtenerPatrimonioActual: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerPatrimonioActual', usuarioId),
-    obtenerTenenciaGlobal: (accionId: number) => ipcRenderer.invoke('inventario:obtenerTenenciaGlobal', accionId)
+    obtenerTenenciaGlobal: (accionId: number) => ipcRenderer.invoke('inventario:obtenerTenenciaGlobal', accionId),
+    eliminarLote: (loteId: number, usuarioId: number) => ipcRenderer.invoke('inventario:eliminarLote', { loteId, usuarioId })
   },
   transacciones: {
     obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('transacciones:obtenerPorUsuario', usuarioId),

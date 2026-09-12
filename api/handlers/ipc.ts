@@ -67,6 +67,10 @@ export function registrarIpcHandlers() {
     return await inventarioService.obtenerTenenciaGlobal(accionId);
   });
 
+  ipcMain.handle('inventario:eliminarLote', async (_, { loteId, usuarioId }: { loteId: number; usuarioId: number }) => {
+    return await inventarioService.eliminarLote(loteId, usuarioId);
+  });
+
   // --- Transacciones ---
   ipcMain.handle('transacciones:obtenerPorUsuario', async (_, usuarioId: number) => {
     return await transaccionesService.obtenerPorUsuario(usuarioId);

@@ -95,6 +95,7 @@ function repartirProRata(lotes: LoteReparto[], totalNuevas: number): Map<number,
   return resultado;
 }
 
+//Funcion para pasar los datos de las transacciones a la interfaz
 function mapTransaccion(tx: any) {
   if (!tx) return tx;
   const precio = fromStored(tx.precioUnitario);
@@ -291,7 +292,32 @@ async function registrarVentaEnTx(tx: any, input: RegistrarVentaInput) {
   return transaccion;
 }
 
+//Servicios
 export const transaccionesService = {
+
+  async obtenerPorId(id: number){
+    const transaccion= await prisma.transaccion.findUnique({
+      where:{id: id},
+      include:{
+        accion:true,
+        moneda:true,
+        adicionales:{
+          include:{
+            tarifa:true
+          }
+        }
+      }
+    })
+
+    if(!transaccion){
+      throw new Error('Transaccion no encontrada');
+    }
+
+    return mapTransaccion(transaccion);
+  },
+
+
+  //Obtener transacciones por usuario
   async obtenerPorUsuario(usuarioId: number) {
     const items = await prisma.transaccion.findMany({
       where: { usuarioId },
@@ -310,6 +336,7 @@ export const transaccionesService = {
     return items.map(mapTransaccion);
   },
 
+  //Registrar compra
   async registrarCompra(input: RegistrarTransaccionInput) {
     if (input.cantidad <= 0) {
       throw new Error('La cantidad debe ser mayor a 0');
@@ -318,6 +345,7 @@ export const transaccionesService = {
     return await prisma.$transaction((tx) => registrarCompraEnTx(tx, input));
   },
 
+  //Registrar varias compras (puede funcionar con una o varias)
   async registrarCompras(input: RegistrarComprasInput) {
     if (input.items.length === 0) {
       throw new Error('No hay ítems para registrar');
@@ -339,6 +367,7 @@ export const transaccionesService = {
     });
   },
 
+  //Registrar venta
   async registrarVenta(input: RegistrarVentaInput) {
     if (input.cantidad <= 0) {
       throw new Error('La cantidad debe ser mayor a 0');
@@ -347,6 +376,7 @@ export const transaccionesService = {
     return await prisma.$transaction((tx) => registrarVentaEnTx(tx, input));
   },
 
+  //Registrar varias ventas (puede funcionar con una o varias)
   async registrarVentas(input: RegistrarVentasInput) {
     if (input.items.length === 0) {
       throw new Error('No hay ítems para vender');
@@ -412,6 +442,16 @@ export const transaccionesService = {
     });
   },
 
+  //Emitir y registrar dividendo en acciones
+  /**
+   *  Mediante este proceso se busca emitir dividendos en acciones, este proceso hace con un valor de dilucion, se obtiene la
+   * cantidad de las nuevas acciones, el valor de los lotes de acciones se diluyan y generando nuevas acciones de forma proporcional,
+   * esto se obteniendo el valor de todas las acciones de la empresa, diluir ese valor, obtener la diferencia (seria el valor total
+   * de las nuevas acciones) entre el valor diluido y el valor original, obtener las perdidas debido a que en muchas ocasiones las
+   * acciones adicionales no son numeros enteros y en muchas ocasiones se desecha la parte decimal, entonces mediante el factor de
+   * dilucion se obtiene el valor de la perdida, se resta al valor de las acciones nuevas, se hace un promedio del valor de las
+   * nuevas acciones y se generan en nuevos lotes
+  */
   async emitirDividendo(input: EmitirDividendoInput) {
     if (input.costoNuevaAccion < 0) {
       throw new Error('El costo por acción nueva debe ser mayor a 0');
@@ -501,7 +541,7 @@ export const transaccionesService = {
             tipo: 'DIVIDENDO_ACCION',
             fecha: input.fecha,
             cantidad,
-            precioUnitario: precioNuevoStored,
+            precioUnitario: input.costoNuevaAccion,
             monedaId: lotes[0].accion.monedaId,
             usuarioId
           }
@@ -524,7 +564,8 @@ export const transaccionesService = {
             cantidad_disponible: asignadas,
             precio_compra: precioNuevoStored,
             monedaId: lote.monedaId,
-            fecha_adquisicion: lote.fecha_adquisicion
+            fecha_adquisicion: lote.fecha_adquisicion,
+            is_deletable: false
           }
         });
       }
@@ -535,7 +576,8 @@ export const transaccionesService = {
         await tx.inventario.update({
           where: { id: lote.id },
           data: {
-            precio_compra: nuevoPrecioStored
+            precio_compra: nuevoPrecioStored,
+            is_deletable: false
           }
         });
       }

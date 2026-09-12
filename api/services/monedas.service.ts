@@ -21,6 +21,18 @@ export const monedasService = {
     }));
   },
 
+  async obtenerMonedaPorId(id: number){
+    const moneda= await prisma.moneda.findUnique({
+      where: {id: id }
+    })
+
+    if(!moneda){
+      throw new Error('Moneda no encontrada');
+    }
+
+    return moneda;
+  },
+
   async registrarTasaCambio(monedaOrigenId: number, monedaDestinoId: number, tasa: number, fecha: string) {
     return await prisma.tasaCambio.create({
       data: {

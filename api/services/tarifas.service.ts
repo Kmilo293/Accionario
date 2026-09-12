@@ -16,6 +16,7 @@ export interface CrearConfiguracionTarifaInput {
 }
 
 export const tarifasService = {
+  //Obtener los conjuntos de tarifas que ha creado un usuario junto con todas sus tarifas
   async obtenerPerfilesPorUsuario(usuarioId: number) {
     const items = await prisma.perfilTarifa.findMany({
       where: { usuarioId },
@@ -37,12 +38,14 @@ export const tarifasService = {
     }));
   },
 
+  //Crear conjunto donde van a ir las tarifas
   async crearPerfil(data: CrearPerfilTarifaInput) {
     return await prisma.perfilTarifa.create({
       data
     });
   },
 
+  //Agregar Tarifa
   async agregarRegla(data: CrearConfiguracionTarifaInput) {
     return await prisma.configuracionTarifa.create({
       data: {
@@ -52,6 +55,7 @@ export const tarifasService = {
     });
   },
 
+  //Eliminar tarifa
   async eliminarRegla(id: number) {
     await prisma.configuracionTarifa.updateMany({
       where: { tarifaBaseId: id },

@@ -1,7 +1,200 @@
 import { prisma } from '../client';
-import { fromStored } from '../utils/precision';
+import { fromStored, toStored } from '../utils/precision';
+import { monedasService } from './monedas.service';
+import { accionesService } from './acciones.service';
+import { usuariosService } from './usuarios.service';
+import { transaccionesService } from './transacciones.service';
+import { isDateString } from '../utils/date';
+import { Accion, Transaccion } from '@prisma/client';
 
+//Input
+export interface CrearInventarioInput {
+  accionId: number;
+  usuarioId: number;
+  cantidad: number;
+  precioCompra: number;
+  fechaAdquisicion: string;
+  transaccionOrigenId: number;
+}
+
+//Servicios
 export const inventarioService = {
+
+  //Obtener el lote por el id
+  async obtenerLotePorID(loteId: number){
+    const lote= await prisma.inventario.findUnique({
+      where: {id: loteId },
+      include: {
+        accion: {
+          include: {
+            moneda: true
+          }
+        },
+        moneda: true
+      }
+    })
+
+    if(!lote){
+      throw new Error('Lote no encontrado');
+    }
+
+    return lote;
+  },
+
+
+  //Crear un nuevo lote en inventario
+  async crearLote(input: CrearInventarioInput) {
+
+    //Validar campos requeridos
+    ///////////Validar accion//////////////
+    if (!input.accionId || input.accionId <= 0) {
+      throw new Error('El ID de la accion es invalido');
+    }
+
+    //Validar existencia de la accion
+    const accion: Accion= await accionesService.obtenerPorId(input.accionId);
+
+    //////////////Validar usuario//////////////  
+    if (!input.usuarioId || input.usuarioId <= 0) {
+      throw new Error('El ID del usuario es invalido');
+    }
+
+    //Verificar existencia del usuario
+    await usuariosService.obtenerUsuarioPorId(input.usuarioId);
+
+    //////////////Validar cantidad/////////////////
+    if (!input.cantidad || input.cantidad <= 0) {
+      throw new Error('La cantidad debe ser mayor a 0');
+    }
+
+    //Validar que la cantidad sea un entero
+    if(!Number.isInteger(input.cantidad)){
+      throw Error("La cantidad debe ser un número entero");
+    }
+
+    //////////////Validar precio//////////////
+    if (input.precioCompra || input.precioCompra < 0) {
+      throw new Error('El precio de compra no puede ser negativo');
+    }
+
+    //////////////Validar transaccion de origen//////////////
+    if (!input.transaccionOrigenId || input.transaccionOrigenId <= 0) {
+      throw new Error('El ID de la transaccion de origen es invalido');
+    }
+
+    //Verificar que la transaccion existe
+    const transaccion: Transaccion= await transaccionesService.obtenerPorId(input.transaccionOrigenId);
+
+    //Verificar que la transaccion sea de compra
+    if(!(transaccion.tipo == 'COMPRA' || transaccion.tipo == "DIVIDENDO_ACCION")){
+      throw new Error('La transaccion de origen debe ser de compra o dividendo en acciones');
+    }
+
+    //Verificar que la transaccion pertenece al usuario
+    if(transaccion.usuarioId !== input.usuarioId){
+      throw new Error('La transaccion de origen no pertenece al usuario');
+    }
+
+    //Verificar que la transaccion es de la misma accion
+    if(transaccion.accionId !== input.accionId){
+      throw new Error('La transaccion de origen debe ser de la misma accion');
+    }
+
+    //Verificar que la cantidad no sea mayor a la cantidad de la transaccion
+    if(input.cantidad > transaccion.cantidad){
+      throw new Error('La cantidad no puede ser mayor a la cantidad de la transaccion');
+    }
+
+    //Validar que la moneda de la accion y de la transaccion sean la misma
+    if(accion.monedaId !== transaccion.monedaId){
+      throw new Error('La moneda de la accion y la transaccion deben ser la misma');
+    }
+
+    //////////////Validar fecha//////////////
+    if(!input.fechaAdquisicion){
+      throw new Error('La fecha no puede estar vacia');
+    }
+
+    if (!isDateString(input.fechaAdquisicion)) {
+      throw new Error('La fecha de adquisicion no es valida');
+    }
+
+
+    const precioCompraStored = toStored(input.precioCompra);
+
+    return await prisma.inventario.create({
+      data: {
+        transaccion_origen_id: input.transaccionOrigenId,
+        accionId: input.accionId,
+        usuarioId: input.usuarioId,
+        cantidad_disponible: input.cantidad,
+        precio_compra: precioCompraStored,
+        monedaId: accion.monedaId,
+        fecha_adquisicion: input.fechaAdquisicion
+      },
+      include: {
+        accion: {
+          include: { moneda: true }
+        },
+        moneda: true
+      }
+    });
+  },
+
+  //Actualizar el lote
+  async updateLote(loteId: number, data: Partial<{
+    cantidad_disponible: number,
+    precio_compra: number,
+    monedaId: number,
+    fecha_adquisicion: string,
+    is_deletable: boolean
+  }>){
+
+    //Verificar que el lote existe
+    await this.obtenerLotePorID(loteId);
+
+    //Validaciones
+    if(data.cantidad_disponible){
+      if(data.cantidad_disponible < 0){
+        throw Error("La cantidad adquirida no puede ser negativa");
+      }
+    }
+
+    if(data.precio_compra){
+      if(data.precio_compra < 0){
+        throw Error("El precio no puede ser negativo");
+      }
+    }
+
+    if(data.monedaId){
+      if(data.monedaId <= 0){
+        throw Error("El precio no puede ser negativo");
+      }
+
+      const moneda= await monedasService.obtenerMonedaPorId(data.monedaId);
+
+      if(!moneda){
+        throw Error("Moneda no encontrada");
+      }
+    }
+
+    if(data.fecha_adquisicion){
+
+      if(!isDateString(data.fecha_adquisicion)){
+        throw Error("La fecha de adición no es valida")
+      }
+    }
+
+    //Actualizar lote
+    return await prisma.inventario.update({
+      where: {id: loteId },
+      data: data
+    })
+    
+  },
+
+
+  //Obtener inventario del usuario
   async obtenerPorUsuario(usuarioId: number) {
     const lotes = await prisma.inventario.findMany({
       where: { usuarioId, cantidad_disponible: { gt: 0 } },
@@ -153,6 +346,36 @@ export const inventarioService = {
     );
 
     return Number(rows[0]?.total || 0);
+  },
+
+  //Eliminar un lote junto con su transacción de origen (solo si is_deletable)
+  async eliminarLote(loteId: number, usuarioId: number) {
+    const lote = await prisma.inventario.findUnique({
+      where: { id: loteId },
+      select: { id: true, usuarioId: true, is_deletable: true, transaccion_origen_id: true }
+    });
+
+    if (!lote) {
+      throw new Error('Lote no encontrado');
+    }
+    if (lote.usuarioId !== usuarioId) {
+      throw new Error('El lote no pertenece al usuario');
+    }
+    if (!lote.is_deletable) {
+      throw new Error('El lote no se puede eliminar porque fue afectado por ventas o dividendos');
+    }
+
+    return await prisma.$transaction(async (tx) => {
+      await tx.transaccion.deleteMany({
+        where: { id: lote.transaccion_origen_id }
+      });
+
+      await tx.inventario.delete({
+        where: { id: lote.id }
+      });
+
+      return { eliminado: true, loteId: lote.id };
+    });
   },
 
   async obtenerTenenciaGlobal(accionId: number) {

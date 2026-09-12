@@ -29,6 +29,7 @@ export interface IAccionarioAPI {
     obtenerTotalAcciones: (usuarioId: number) => Promise<number>;
     obtenerPatrimonioActual: (usuarioId: number) => Promise<any>;
     obtenerTenenciaGlobal: (accionId: number) => Promise<number>;
+    eliminarLote: (loteId: number, usuarioId: number) => Promise<any>;
   };
   transacciones: {
     obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;

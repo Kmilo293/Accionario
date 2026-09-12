@@ -34,12 +34,19 @@ export const accionesService = {
   },
 
   async obtenerPorId(id: number) {
-    return await prisma.accion.findUnique({
+
+    const accion= await prisma.accion.findUnique({
       where: { id },
       include: {
         moneda: true
       }
     });
+    
+    if(!accion){
+      throw Error("La accion no existe")
+    }
+
+    return accion;
   },
 
   async obtenerHistorialGlobal(dias: number = 365) {

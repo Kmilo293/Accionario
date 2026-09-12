@@ -34,6 +34,8 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
   const [perfilVentaId, setPerfilVentaId] = useState<number | ''>('');
   const [perfilesVenta, setPerfilesVenta] = useState<any[]>([]);
   const [modalEliminar, setModalEliminar] = useState<any | null>(null);
+  const [eliminando, setEliminando] = useState(false);
+  const [eliminarError, setEliminarError] = useState('');
 
   const [filtrosAbiertos, setFiltrosAbiertos] = useState(false);
   const [filtroSimbolo, setFiltroSimbolo] = useState('');
@@ -158,22 +160,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     }
   };
 
-  const abrirFactura = async (item: any) => {
-    setCargandoFactura(true);
-    try {
-      if (window.api?.transacciones) {
-        const all = await window.api.transacciones.obtenerPorUsuario(usuarioId);
-        const filtradas = all.filter((t: any) => t.accionId === item.accionId);
-        setTransaccionesItem(filtradas);
-      }
-    } catch (err) {
-      console.error('Error cargando transacciones:', err);
-    } finally {
-      setCargandoFactura(false);
-    }
-    setModalFactura(item);
-  };
-
   const abrirDividendo = async () => {
     setDivAccionId('');
     setDivCosto('');
@@ -232,10 +218,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
 
   const handleEmitirDividendo = async () => {
     setDivError('');
+
     if (!divAccionId) { setDivError('Selecciona una acción'); return; }
-    const costo = parseFloat(divCosto);
-    if (costo === null || costo < 0) { setDivError('Costo por acción nueva inválido'); return; }
     if (!divFecha) { setDivError('Selecciona una fecha'); return; }
+    if (divCosto === '') { setDivError('Costo por acción nueva inválido'); return; }
+    const costo = parseFloat(divCosto);
+    if(costo < 0){ setDivError('Costo por acción nueva inválido'); return;}
 
     let input: any = {
       accionId: Number(divAccionId),
@@ -666,12 +654,28 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
               </button>
               <button
                 type="button"
-                onClick={() => setModalEliminar(null)}
+                disabled={eliminando}
+                onClick={async () => {
+                  setEliminando(true);
+                  setEliminarError('');
+                  try {
+                    await window.api.inventario.eliminarLote(modalEliminar.id, usuarioId);
+                    setModalEliminar(null);
+                    cargarInventario();
+                  } catch (err) {
+                    setEliminarError(errorMessage(err));
+                  } finally {
+                    setEliminando(false);
+                  }
+                }}
                 className="flex-1 bg-rose-600 hover:bg-rose-500 text-white font-bold text-xs py-2.5 rounded-xl transition-all"
               >
-                Sí, eliminar
+                {eliminando ? 'Eliminando…' : 'Sí, eliminar'}
               </button>
             </div>
+            {eliminarError && (
+              <div className="text-xs text-rose-400 bg-rose-500/10 border border-rose-500/20 px-3 py-2 rounded-lg">{eliminarError}</div>
+            )}
           </div>
         </div>,
         document.body
