@@ -55,6 +55,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
   const [divCantidad, setDivCantidad] = useState('');
   const [divDenominador, setDivDenominador] = useState('');
   const [divPorcentaje, setDivPorcentaje] = useState('');
+  const [divPerdidas, setDivPerdidas] = useState('');
   const [divError, setDivError] = useState('');
   const [tenenciaGlobal, setTenenciaGlobal] = useState(0);
   const [enviandoDividendo, setEnviandoDividendo] = useState(false);
@@ -168,6 +169,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     setDivCantidad('');
     setDivDenominador('');
     setDivPorcentaje('');
+    setDivPerdidas('');
     setDivError('');
     setTenenciaGlobal(0);
     try {
@@ -216,6 +218,12 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
 
   const nuevasAcciones = calcularNuevasAcciones();
 
+  const perdidasPreview = (() => {
+    if (divPerdidas.trim() === '') return 0;
+    const p = parseInt(divPerdidas);
+    return isNaN(p) || p < 0 ? 0 : p;
+  })();
+
   const handleEmitirDividendo = async () => {
     setDivError('');
 
@@ -244,6 +252,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
       const p = parseFloat(divPorcentaje);
       if (!p || p <= 0) { setDivError('Porcentaje inválido'); return; }
       input.porcentaje = p;
+    }
+
+    if (divPerdidas.trim() !== '') {
+      const p = parseInt(divPerdidas);
+      if (isNaN(p) || p < 0) { setDivError('Acciones no entregadas inválidas'); return; }
+      if (nuevasAcciones === null) { setDivError('Define primero las nuevas acciones'); return; }
+      if (p >= nuevasAcciones) { setDivError(`Las no entregadas (${p}) deben ser menores que las nuevas (${nuevasAcciones})`); return; }
+      input.perdidas = p;
     }
 
     setEnviandoDividendo(true);
@@ -829,6 +845,20 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                 </div>
               )}
 
+              <div>
+                <label className="text-[11px] font-semibold text-slate-400 uppercase tracking-wider block mb-1.5">Acciones No Entregadas (Pérdida)</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={divPerdidas}
+                  onChange={(e) => setDivPerdidas(e.target.value)}
+                  placeholder="0"
+                  className="w-full bg-slate-900 border border-slate-700/80 rounded-xl px-3.5 py-2.5 text-xs text-slate-200 placeholder:text-slate-500 focus:outline-none focus:border-rose-500 focus:ring-2 focus:ring-rose-500/20"
+                />
+                <p className="text-[11px] text-slate-500 mt-1.5">Si la empresa no paga el dividendo completo en acciones, registra aquí cuántas dejó de entregar.</p>
+              </div>
+
               {nuevasAcciones !== null && (
                 <div className="bg-amber-500/10 border border-amber-500/20 rounded-xl px-3.5 py-2.5 text-xs space-y-1">
                   <div className="flex justify-between text-slate-300">
@@ -842,6 +872,18 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                         Bs. {(nuevasAcciones * parseFloat(divCosto)).toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
                       </span>
                     </div>
+                  )}
+                  {perdidasPreview > 0 && perdidasPreview < nuevasAcciones && (
+                    <>
+                      <div className="flex justify-between text-slate-300">
+                        <span>Acciones no entregadas</span>
+                        <span className="font-mono font-bold text-rose-400">-{perdidasPreview.toLocaleString()}</span>
+                      </div>
+                      <div className="flex justify-between text-slate-300">
+                        <span>Acciones efectivas</span>
+                        <span className="font-mono font-bold text-amber-300">{(nuevasAcciones - perdidasPreview).toLocaleString()}</span>
+                      </div>
+                    </>
                   )}
                 </div>
               )}
@@ -899,6 +941,13 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                 {resultadoDividendo.cantidadTotal.toLocaleString()}
               </span>
             </div>
+
+            {resultadoDividendo.perdidasTotal > 0 && (
+              <div className="bg-rose-500/10 border border-rose-500/20 rounded-xl px-4 py-3 flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300">No entregadas (pérdida)</span>
+                <span className="font-mono font-bold text-rose-300">-{resultadoDividendo.perdidasTotal.toLocaleString()}</span>
+              </div>
+            )}
 
             {(resultadoDividendo.porUsuario?.length || 0) > 1 && (
               <div className="space-y-2">

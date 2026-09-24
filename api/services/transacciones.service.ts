@@ -59,6 +59,7 @@ export interface EmitirDividendoInput {
   cantidad?: number;
   denominador?: number;
   porcentaje?: number;
+  perdidas?: number;
 }
 
 //Auxiliares
@@ -103,7 +104,9 @@ function mapTransaccion(tx: any) {
   const comisiones = (tx.adicionales || []).reduce((acc: number, ad: any) => acc + fromStored(ad.montoCalculado), 0);
   const totalNeto = tx.tipo === 'VENTA'
     ? totalBruto - comisiones
-    : totalBruto + comisiones;
+    : tx.tipo === 'PERDIDA'
+      ? -totalBruto
+      : totalBruto + comisiones;
 
   return {
     ...tx,
@@ -498,6 +501,15 @@ export const transaccionesService = {
       throw new Error('El dividendo no genera acciones nuevas (revisa la proporción o el porcentaje)');
     }
 
+    const perdidas = input.perdidas ?? 0;
+    if (!Number.isInteger(perdidas) || perdidas < 0) {
+      throw new Error('Las acciones no entregadas deben ser un número entero mayor o igual a 0');
+    }
+    if (perdidas >= nuevasAcciones) {
+      throw new Error(`Las acciones no entregadas (${perdidas}) deben ser menores que las nuevas acciones (${nuevasAcciones})`);
+    }
+    const efectivas = nuevasAcciones - perdidas;
+
     const costoNuevaStored = toStored(input.costoNuevaAccion);
 
     return await prisma.$transaction(async (tx) => {
@@ -506,25 +518,94 @@ export const transaccionesService = {
         const precioDiluidoStored = Math.round(lote.precio_compra / (1 + factorEmision));
         diferencialTotalStored += lote.cantidad_disponible * (lote.precio_compra - precioDiluidoStored);
       }
-      const precioNuevoBaseStored = Math.round(diferencialTotalStored / nuevasAcciones);
+      const precioNuevoBaseStored = Math.round(diferencialTotalStored / efectivas);
       const valorFraccionStored = Math.round(fraccionPerdida * precioNuevoBaseStored);
-      const descuentoPorAccionStored = Math.round(valorFraccionStored / nuevasAcciones);
+      const descuentoPorAccionStored = Math.round(valorFraccionStored / efectivas);
       const precioNuevoStored = precioNuevoBaseStored + costoNuevaStored - descuentoPorAccionStored;
 
       if (precioNuevoStored <= 0) {
         throw new Error('El diferencial de precios no genera valor para las acciones nuevas');
       }
 
-      const reparto = repartirProRata(
-        lotes.map((l) => ({ loteId: l.id, cantidad: l.cantidad_disponible })),
-        nuevasAcciones
-      );
+      const lotesBase = lotes.map((l) => ({ loteId: l.id, cantidad: l.cantidad_disponible }));
+      const repartoTotal = repartirProRata(lotesBase, nuevasAcciones);
+
+      let reparto = repartoTotal;
+      let repartoPerdida = new Map<number, number>();
+      if (perdidas > 0) {
+        const asignadasPorUsuarioTotal = new Map<number, number>();
+        for (const lote of lotes) {
+          const a = repartoTotal.get(lote.id) || 0;
+          if (a <= 0) continue;
+          asignadasPorUsuarioTotal.set(lote.usuarioId, (asignadasPorUsuarioTotal.get(lote.usuarioId) || 0) + a);
+        }
+
+        const usuariosActivos = [...asignadasPorUsuarioTotal.keys()].sort((a, b) => a - b);
+
+        const perdidaPorUsuario = new Map<number, number>();
+        const base = Math.floor(perdidas / usuariosActivos.length);
+        const resto = perdidas % usuariosActivos.length;
+        usuariosActivos.forEach((usuarioId, i) => {
+          perdidaPorUsuario.set(usuarioId, base + (i < resto ? 1 : 0));
+        });
+
+        let sobranteGlobal = 0;
+        for (const usuarioId of usuariosActivos) {
+          const perdidaUser = perdidaPorUsuario.get(usuarioId) || 0;
+          const tope = asignadasPorUsuarioTotal.get(usuarioId) || 0;
+          const real = Math.min(perdidaUser, tope);
+          perdidaPorUsuario.set(usuarioId, real);
+          sobranteGlobal += perdidaUser - real;
+        }
+        if (sobranteGlobal > 0) {
+          const conMargen = usuariosActivos
+            .filter((u) => (perdidaPorUsuario.get(u) || 0) < (asignadasPorUsuarioTotal.get(u) || 0))
+            .map((u) => ({ u, margen: (asignadasPorUsuarioTotal.get(u) || 0) - (perdidaPorUsuario.get(u) || 0) }))
+            .sort((a, b) => b.margen - a.margen);
+          for (const m of conMargen) {
+            if (sobranteGlobal <= 0) break;
+            const extra = Math.min(sobranteGlobal, m.margen);
+            perdidaPorUsuario.set(m.u, (perdidaPorUsuario.get(m.u) || 0) + extra);
+            sobranteGlobal -= extra;
+          }
+        }
+
+        reparto = new Map<number, number>();
+        repartoPerdida = new Map<number, number>();
+        for (const usuarioId of usuariosActivos) {
+          const perdidaUser = perdidaPorUsuario.get(usuarioId) || 0;
+          const lotesUser = lotes
+            .filter((l) => l.usuarioId === usuarioId && (repartoTotal.get(l.id) || 0) > 0)
+            .map((l) => ({ loteId: l.id, cantidad: repartoTotal.get(l.id) as number }));
+
+          if (perdidaUser <= 0) {
+            for (const lu of lotesUser) reparto.set(lu.loteId, lu.cantidad);
+            continue;
+          }
+
+          const perdidasLote = repartirProRata(lotesUser, perdidaUser);
+          for (const lu of lotesUser) {
+            const quitar = Math.min(perdidasLote.get(lu.loteId) || 0, lu.cantidad);
+            const efectivo = lu.cantidad - quitar;
+            if (quitar > 0) repartoPerdida.set(lu.loteId, quitar);
+            if (efectivo > 0) reparto.set(lu.loteId, efectivo);
+          }
+        }
+      }
 
       const porLote: { loteOrigenId: number; cantidad: number; fecha: string }[] = [];
       const asignadasPorUsuario = new Map<number, number>();
+      const perdidasPorUsuario = new Map<number, number>();
 
       for (const lote of lotes) {
         const asignadas = reparto.get(lote.id) || 0;
+        const perdida = perdidas > 0 ? repartoPerdida.get(lote.id) || 0 : 0;
+        if (perdida > 0) {
+          perdidasPorUsuario.set(
+            lote.usuarioId,
+            (perdidasPorUsuario.get(lote.usuarioId) || 0) + perdida
+          );
+        }
         if (asignadas <= 0) continue;
         porLote.push({ loteOrigenId: lote.id, cantidad: asignadas, fecha: lote.fecha_adquisicion });
         asignadasPorUsuario.set(
@@ -540,7 +621,7 @@ export const transaccionesService = {
             accionId: input.accionId,
             tipo: 'DIVIDENDO_ACCION',
             fecha: input.fecha,
-            cantidad,
+            cantidad: (cantidad - perdidas),
             precioUnitario: input.costoNuevaAccion,
             monedaId: lotes[0].accion.monedaId,
             usuarioId
@@ -583,8 +664,13 @@ export const transaccionesService = {
       }
 
       return {
-        cantidadTotal: nuevasAcciones,
+        cantidadTotal: efectivas,
+        perdidasTotal: perdidas,
         porUsuario: Array.from(asignadasPorUsuario, ([usuarioId, cantidad]) => ({
+          usuarioId,
+          cantidad
+        })),
+        perdidasPorUsuario: Array.from(perdidasPorUsuario, ([usuarioId, cantidad]) => ({
           usuarioId,
           cantidad
         })),

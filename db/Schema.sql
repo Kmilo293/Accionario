@@ -79,7 +79,7 @@ CREATE TABLE "inventario" (
 CREATE TABLE "transacciones" (
   "id" INTEGER PRIMARY KEY AUTOINCREMENT,
   "accion_id" INTEGER NOT NULL,
-  "tipo" TEXT NOT NULL CHECK (tipo IN ('COMPRA', 'VENTA', 'DIVIDENDO_ACCION')),
+  "tipo" TEXT NOT NULL CHECK (tipo IN ('COMPRA', 'VENTA', 'DIVIDENDO_ACCION', 'PERDIDA')),
   "fecha" TEXT NOT NULL,
   "cantidad" INTEGER NOT NULL,
   "precio_unitario" INTEGER NOT NULL,
