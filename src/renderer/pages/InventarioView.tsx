@@ -1,12 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Layers, RefreshCw, Building2, TrendingUp, Plus, X, ArrowLeftRight, FileText, Coins, Trash2, Filter, RotateCcw } from 'lucide-react';
+import { Layers, RefreshCw, Building2, TrendingUp, Plus, X, ArrowLeftRight, FileText, Coins, Trash2, Filter, RotateCcw, ChevronDown } from 'lucide-react';
 import { ModalOperacion } from '../components/ModalOperacion';
 import { errorMessage } from '../utils';
 
 interface InventarioViewProps {
   usuarioId: number;
 }
+
+const LIMITE_PAG = 50;
 
 const fechaHoy = () => {
   const d = new Date();
@@ -24,6 +26,10 @@ const formatearFecha = (f: string) => {
 export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => {
   const [inventario, setInventario] = useState<any[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [cargandoMas, setCargandoMas] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [totalRegistros, setTotalRegistros] = useState(0);
+  const [totalInvertidoBs, setTotalInvertidoBs] = useState(0);
   const [modalOperacion, setModalOperacion] = useState<'COMPRA' | 'VENTA' | null>(null);
 
   const [modalVenta, setModalVenta] = useState<any | null>(null);
@@ -63,12 +69,27 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
   const [nombresUsuarios, setNombresUsuarios] = useState<any[]>([]);
   const [accionesDividendo, setAccionesDividendo] = useState<any[]>([]);
 
+  const construirParams = (offset: number) => {
+    const params: any = { limit: LIMITE_PAG, offset, filtros: {} as any };
+    if (filtroSimbolo.trim()) params.filtros.simbolo = filtroSimbolo.trim();
+    if (filtroFechaDesde) params.filtros.fechaDesde = filtroFechaDesde;
+    if (filtroFechaHasta) params.filtros.fechaHasta = filtroFechaHasta;
+    if (filtroRendimientoMin !== '') {
+      const r = Number(filtroRendimientoMin);
+      if (!Number.isNaN(r)) params.filtros.rendimientoMin = r;
+    }
+    return params;
+  };
+
+  //Primera página (reinicia la lista)
   const cargarInventario = async () => {
     setCargando(true);
     try {
       if (window.api?.inventario) {
-        const data = await window.api.inventario.obtenerPorUsuario(usuarioId);
-        setInventario(data || []);
+        const res = await window.api.inventario.obtenerPorUsuario(usuarioId, construirParams(0));
+        setInventario(res?.items || []);
+        setHasMore(res?.hasMore ?? false);
+        setTotalRegistros(res?.total ?? 0);
       }
     } catch (error) {
       console.error('Error cargando inventario:', error);
@@ -77,14 +98,44 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
     }
   };
 
-  useEffect(() => {
-    cargarInventario();
-  }, [usuarioId]);
+  //Páginas siguientes: el offset es la cantidad de lotes ya cargados
+  const cargarMasInventario = async () => {
+    if (!hasMore || cargandoMas) return;
+    setCargandoMas(true);
+    try {
+      if (window.api?.inventario) {
+        const res = await window.api.inventario.obtenerPorUsuario(usuarioId, construirParams(inventario.length));
+        setInventario((prev) => [...prev, ...(res?.items || [])]);
+        setHasMore(res?.hasMore ?? false);
+        setTotalRegistros(res?.total ?? 0);
+      }
+    } catch (error) {
+      console.error('Error cargando más inventario:', error);
+    } finally {
+      setCargandoMas(false);
+    }
+  };
 
-  const totalInvertido = inventario.reduce(
-    (acc, item) => acc + item.cantidad * item.precioCompraPromedio,
-    0
-  );
+  //Total invertido global (footer) — agregado de la vista, independiente de la paginación
+  const cargarTotales = async () => {
+    try {
+      if (window.api?.inventario) {
+        const t = await window.api.inventario.obtenerTotalesInvertidos(usuarioId);
+        setTotalInvertidoBs(t?.totalMoneda1 ?? 0);
+      }
+    } catch (error) {
+      console.error('Error cargando totales:', error);
+    }
+  };
+
+  //Debounce de 300ms: recarga página 1 al cambiar usuario o filtros
+  useEffect(() => {
+    const id = setTimeout(() => {
+      cargarInventario();
+      cargarTotales();
+    }, 300);
+    return () => clearTimeout(id);
+  }, [usuarioId, filtroSimbolo, filtroFechaDesde, filtroFechaHasta, filtroRendimientoMin]);
 
   const confirmarCompra = async ({ items, fecha, perfilTarifaId }: any) => {
     if (window.api?.transacciones) {
@@ -284,14 +335,6 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
 
   const hayFiltrosActivos = filtroSimbolo !== '' || filtroFechaDesde !== '' || filtroFechaHasta !== '' || filtroRendimientoMin !== '';
 
-  const inventarioFiltrado = inventario.filter((item) => {
-    if (filtroSimbolo && !(item.accion?.simbolo || '').toUpperCase().includes(filtroSimbolo.toUpperCase())) return false;
-    if (filtroFechaDesde && item.ultimaFecha < filtroFechaDesde) return false;
-    if (filtroFechaHasta && item.ultimaFecha > filtroFechaHasta) return false;
-    if (filtroRendimientoMin && (item.rendimientoBs == null || item.rendimientoBs < Number(filtroRendimientoMin))) return false;
-    return true;
-  });
-
   const limpiarFiltros = () => {
     setFiltroSimbolo('');
     setFiltroFechaDesde('');
@@ -341,7 +384,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
 
       {cargando ? (
         <div className="p-12 text-center text-slate-500 text-sm animate-pulse">Cargando inventario de acciones...</div>
-      ) : inventario.length === 0 ? (
+      ) : totalRegistros === 0 && !hayFiltrosActivos ? (
         <div className="p-12 text-center space-y-3 bg-slate-900/50 border border-slate-800/80 rounded-2xl">
           <div className="w-12 h-12 rounded-2xl bg-slate-800/80 border border-slate-700/50 text-slate-500 flex items-center justify-center mx-auto">
             <Building2 size={22} />
@@ -359,7 +402,7 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
               <h2 className="font-semibold text-white text-sm">Posiciones Activas</h2>
             </div>
             <div className="flex items-center gap-2">
-              <span className="text-xs text-slate-400 font-mono">{inventarioFiltrado.length} Registros</span>
+              <span className="text-xs text-slate-400 font-mono">{totalRegistros} Registros</span>
               <button
                 type="button"
                 onClick={() => setFiltrosAbiertos(!filtrosAbiertos)}
@@ -442,14 +485,14 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-800/60 text-sm">
-                {inventarioFiltrado.length === 0 ? (
+                {inventario.length === 0 ? (
                   <tr>
                     <td colSpan={8} className="p-10 text-center text-slate-500 text-xs">
                       {hayFiltrosActivos ? 'No hay posiciones que coincidan con los filtros.' : 'No hay posiciones registradas.'}
                     </td>
                   </tr>
                 ) : (
-                inventarioFiltrado.map((item) => {
+                inventario.map((item) => {
                   const total = item.cantidad * item.precioCompraPromedio;
                   const moneda = item.accion?.moneda?.moneda || 'Bs.';
                   const fmt = (v: number) => v.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -513,11 +556,28 @@ export const InventarioView: React.FC<InventarioViewProps> = ({ usuarioId }) => 
             </table>
           </div>
 
+          {hasMore && (
+            <div className="p-3 border-t border-slate-800/80 bg-slate-950/40 flex items-center justify-center gap-3">
+              <span className="text-[11px] text-slate-500 font-mono">
+                Mostrando {inventario.length} de {totalRegistros}
+              </span>
+              <button
+                type="button"
+                onClick={cargarMasInventario}
+                disabled={cargandoMas}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 bg-slate-900/60 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ChevronDown size={14} className={cargandoMas ? 'animate-bounce' : ''} />
+                {cargandoMas ? 'Cargando...' : 'Cargar más'}
+              </button>
+            </div>
+          )}
+
           <div className="p-4 border-t border-slate-800/80 bg-slate-950/40 flex justify-end">
             <span className="text-xs text-slate-400">
               Total Invertido:{' '}
               <span className="font-mono text-emerald-400 font-bold">
-                Bs. {totalInvertido.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                Bs. {totalInvertidoBs.toLocaleString('es-VE', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
               </span>
             </span>
           </div>

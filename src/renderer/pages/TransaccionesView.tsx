@@ -1,30 +1,55 @@
 import React, { useEffect, useState } from 'react';
-import { ArrowLeftRight, History } from 'lucide-react';
+import { ArrowLeftRight, History, ChevronDown } from 'lucide-react';
 
 interface TransaccionesViewProps {
   usuarioId: number;
 }
 
+const LIMITE_PAG = 50;
+
 export const TransaccionesView: React.FC<TransaccionesViewProps> = ({ usuarioId }) => {
   const [transacciones, setTransacciones] = useState<any[]>([]);
   const [cargando, setCargando] = useState(true);
+  const [cargandoMas, setCargandoMas] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [total, setTotal] = useState(0);
 
-  const cargarDatos = async () => {
-    setCargando(true);
+  const cargarPagina = async (offset: number) => {
     try {
       if (window.api) {
-        const txs = await window.api.transacciones.obtenerPorUsuario(usuarioId);
-        setTransacciones(txs || []);
+        return await window.api.transacciones.obtenerPorUsuario(usuarioId, { limit: LIMITE_PAG, offset });
       }
     } catch (err) {
       console.error('Error cargando datos de transacciones:', err);
-    } finally {
-      setCargando(false);
     }
+    return null;
+  };
+
+  //Primera página (reinicia el historial)
+  const cargarPagina1 = async () => {
+    setCargando(true);
+    const res = await cargarPagina(0);
+    setTransacciones(res?.items || []);
+    setHasMore(res?.hasMore ?? false);
+    setTotal(res?.total ?? 0);
+    setCargando(false);
+  };
+
+  //Páginas siguientes: el offset es la cantidad ya cargada
+  const cargarMas = async () => {
+    if (!hasMore || cargandoMas) return;
+    setCargandoMas(true);
+    const res = await cargarPagina(transacciones.length);
+    if (res) {
+      setTransacciones((prev) => [...prev, ...(res.items || [])]);
+      setHasMore(res.hasMore ?? false);
+      setTotal(res.total ?? 0);
+    }
+    setCargandoMas(false);
   };
 
   useEffect(() => {
-    cargarDatos();
+    cargarPagina1();
   }, [usuarioId]);
 
   return (
@@ -47,14 +72,15 @@ export const TransaccionesView: React.FC<TransaccionesViewProps> = ({ usuarioId 
             <History size={16} className="text-purple-400" />
             <h2 className="font-semibold text-white text-sm">Historial de Operaciones</h2>
           </div>
-          <span className="text-xs text-slate-400 font-mono">{transacciones.length} Transacciones</span>
+          <span className="text-xs text-slate-400 font-mono">{total} Transacciones</span>
         </div>
 
         {cargando ? (
           <div className="p-12 text-center text-slate-500 text-sm animate-pulse">Cargando historial de operaciones...</div>
-        ) : transacciones.length === 0 ? (
+        ) : total === 0 ? (
           <div className="p-12 text-center text-slate-500 text-xs">No se han registrado transacciones aún.</div>
         ) : (
+          <>
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse">
               <thead>
@@ -97,6 +123,24 @@ export const TransaccionesView: React.FC<TransaccionesViewProps> = ({ usuarioId 
               </tbody>
             </table>
           </div>
+
+          {hasMore && (
+            <div className="p-4 border-t border-slate-800/80 bg-slate-950/40 flex items-center justify-center gap-3">
+              <span className="text-[11px] text-slate-500 font-mono">
+                Mostrando {transacciones.length} de {total}
+              </span>
+              <button
+                type="button"
+                onClick={cargarMas}
+                disabled={cargandoMas}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold border border-slate-700 text-slate-300 hover:text-white hover:border-slate-500 bg-slate-900/60 transition-all disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <ChevronDown size={14} className={cargandoMas ? 'animate-bounce' : ''} />
+                {cargandoMas ? 'Cargando...' : 'Cargar más'}
+              </button>
+            </div>
+          )}
+          </>
         )}
       </div>
     </div>

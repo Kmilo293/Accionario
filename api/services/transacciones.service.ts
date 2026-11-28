@@ -320,8 +320,12 @@ export const transaccionesService = {
   },
 
 
-  //Obtener transacciones por usuario
-  async obtenerPorUsuario(usuarioId: number) {
+  //Obtener transacciones por usuario con paginación offset/limit
+  async obtenerPorUsuario(usuarioId: number, params?: { offset?: number; limit?: number }) {
+    //Normalizar parámetros de paginación (evita valores inválidos o abusivos)
+    const limit = Math.min(Math.max(Number(params?.limit ?? 50) || 50, 1), 200);
+    const offset = params?.offset != null && Number(params.offset) >= 0 ? Math.floor(Number(params.offset)) : 0;
+
     const items = await prisma.transaccion.findMany({
       where: { usuarioId },
       include: {
@@ -333,10 +337,18 @@ export const transaccionesService = {
           }
         }
       },
-      orderBy: { fecha: 'desc' }
+      orderBy: { fecha: 'desc' },
+      take: limit,
+      skip: offset
     });
 
-    return items.map(mapTransaccion);
+    const total = await prisma.transaccion.count({ where: { usuarioId } });
+
+    return {
+      items: items.map(mapTransaccion),
+      hasMore: offset + items.length < total,
+      total
+    };
   },
 
   //Registrar compra

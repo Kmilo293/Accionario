@@ -194,94 +194,155 @@ export const inventarioService = {
   },
 
 
-  //Obtener inventario del usuario
-  async obtenerPorUsuario(usuarioId: number) {
+  //Obtener inventario del usuario con paginación offset/limit y filtros server-side
+  async obtenerPorUsuario(
+    usuarioId: number,
+    params?: {
+      offset?: number;
+      limit?: number;
+      filtros?: {
+        simbolo?: string;
+        fechaDesde?: string;
+        fechaHasta?: string;
+        rendimientoMin?: number;
+      };
+    }
+  ) {
+    //Normalizar parámetros de paginación (evita valores inválidos o abusivos)
+    const limit = Math.min(Math.max(Number(params?.limit ?? 50) || 50, 1), 200);
+    const offset = params?.offset != null && Number(params.offset) >= 0 ? Math.floor(Number(params.offset)) : 0;
+    const f = params?.filtros || {};
+    const simbolo = f.simbolo?.trim() || undefined;
+    const fechaDesde = f.fechaDesde || undefined;
+    const fechaHasta = f.fechaHasta || undefined;
+    const rendimientoMin = f.rendimientoMin != null && !Number.isNaN(Number(f.rendimientoMin))
+      ? Number(f.rendimientoMin)
+      : undefined;
+
+    //WHERE base (usuario y filtros); ni offset ni limit entran aquí para que el COUNT sea global
+    const conds = ['v.usuario_id = ?'];
+    const args: any[] = [usuarioId];
+    if (simbolo) {
+      conds.push('v.simbolo LIKE ?');
+      args.push(`%${simbolo.toUpperCase()}%`);
+    }
+    if (fechaDesde) {
+      conds.push('v.fecha_adquisicion >= ?');
+      args.push(fechaDesde);
+    }
+    if (fechaHasta) {
+      conds.push('v.fecha_adquisicion <= ?');
+      args.push(fechaHasta);
+    }
+
+    //Base SQL reutilizada por la consulta paginada y por el COUNT (mismo WHERE)
+    const base = `FROM vw_inventario_totales v
+      LEFT JOIN (
+        SELECT h1.accion_id, h1.precio_cierre
+        FROM historial_precios h1
+        WHERE h1.id = (SELECT MAX(h2.id) FROM historial_precios h2 WHERE h2.accion_id = h1.accion_id)
+      ) hp ON hp.accion_id = v.accion_id
+      LEFT JOIN (
+        SELECT
+          CASE
+            WHEN moneda_origen_id = 2 AND moneda_destino_id = 1 THEN tasa
+            WHEN moneda_origen_id = 1 AND moneda_destino_id = 2 THEN CAST(ROUND(100000000.0 / tasa) AS INTEGER)
+            ELSE NULL
+          END AS tasa_bs_usd
+        FROM tasas_cambio
+        WHERE (moneda_origen_id = 2 AND moneda_destino_id = 1)
+           OR (moneda_origen_id = 1 AND moneda_destino_id = 2)
+        ORDER BY fecha DESC
+        LIMIT 1
+      ) t ON 1 = 1
+      WHERE ${conds.join(' AND ')}`;
+
+    //Subconsulta con columnas calculadas (valor y rendimiento en escalas nativas de la BD);
+    //incluye fecha_adquisicion para poder ordenar en la capa exterior
+    const inner = `SELECT
+         v.lote_id,
+         v.precio_compra,
+         v.fecha_adquisicion,
+         v.total_moneda_1 AS costo_moneda_1,
+         v.total_moneda_2 AS costo_moneda_2,
+         COALESCE(hp.precio_cierre, v.precio_compra) AS precio_cierre,
+         t.tasa_bs_usd,
+         CASE
+           WHEN v.moneda_id = 2 AND t.tasa_bs_usd IS NOT NULL
+             THEN v.cantidad_disponible * COALESCE(hp.precio_cierre, v.precio_compra) * t.tasa_bs_usd / 10000.0
+           ELSE v.cantidad_disponible * COALESCE(hp.precio_cierre, v.precio_compra)
+         END AS valor_moneda_1,
+         CASE
+           WHEN v.moneda_id = 1 AND t.tasa_bs_usd IS NOT NULL
+             THEN v.cantidad_disponible * COALESCE(hp.precio_cierre, v.precio_compra) * 10000.0 / t.tasa_bs_usd
+           ELSE v.cantidad_disponible * COALESCE(hp.precio_cierre, v.precio_compra)
+         END AS valor_moneda_2,
+         CASE
+           WHEN v.total_moneda_1 IS NULL OR v.total_moneda_1 <= 0 THEN NULL
+           WHEN v.moneda_id = 2 AND t.tasa_bs_usd IS NOT NULL
+             THEN (v.cantidad_disponible * COALESCE(hp.precio_cierre, v.precio_compra) * t.tasa_bs_usd / 10000.0 - v.total_moneda_1) * 100.0 / v.total_moneda_1
+           ELSE (v.cantidad_disponible * COALESCE(hp.precio_cierre, v.precio_compra) - v.total_moneda_1) * 100.0 / v.total_moneda_1
+         END AS rendimiento_bs
+       ${base}`;
+
+    //El filtro de rendimiento se aplica en una capa exterior (SQLite no permite alias en WHERE);
+    //LIMIT y OFFSET van al final de la query paginada; el COUNT se hace sin ellos (total global)
+    let pageSql: string;
+    let totalSql: string;
+    const pageArgs = [...args];
+    const totalArgs = [...args];
+    if (rendimientoMin != null) {
+      pageArgs.push(rendimientoMin);
+      totalArgs.push(rendimientoMin);
+      pageSql = `SELECT * FROM (${inner}) WHERE rendimiento_bs >= ? ORDER BY fecha_adquisicion DESC LIMIT ${limit} OFFSET ${offset}`;
+      totalSql = `SELECT COUNT(*) AS total FROM (${inner}) WHERE rendimiento_bs >= ?`;
+    } else {
+      pageSql = `${inner} ORDER BY v.fecha_adquisicion DESC LIMIT ${limit} OFFSET ${offset}`;
+      totalSql = `SELECT COUNT(*) AS total ${base}`;
+    }
+
+    const rows: any[] = await prisma.$queryRawUnsafe(pageSql, ...pageArgs);
+    const totalRows: any[] = await prisma.$queryRawUnsafe(totalSql, ...totalArgs);
+    const total = Number(totalRows[0]?.total || 0);
+
+    const page = rows;
+    if (page.length === 0) {
+      return { items: [], hasMore: false, total };
+    }
+    const loteIds = page.map((r) => Number(r.lote_id));
+
+    //Enriquecer con relaciones (accion, moneda) y adicionales solo de los lotes de la página
     const lotes = await prisma.inventario.findMany({
-      where: { usuarioId, cantidad_disponible: { gt: 0 } },
+      where: { id: { in: loteIds } },
       include: {
         accion: {
-          include: {
-            moneda: true
-          }
+          include: { moneda: true }
         },
         moneda: true
-      },
-      orderBy: { fecha_adquisicion: 'desc' }
-    });
-
-    const transacciones = await prisma.transaccion.findMany({
-      where: { usuarioId, tipo: 'COMPRA' },
-      include: {
-        adicionales: true
       }
     });
+    const lotePorId = new Map(lotes.map((l) => [l.id, l]));
 
+    const origenIds = lotes.map((l) => l.transaccion_origen_id).filter((id): id is number => id != null);
+    const transacciones = await prisma.transaccion.findMany({
+      where: { id: { in: origenIds }, tipo: 'COMPRA' },
+      include: { adicionales: true }
+    });
     const adicionalesPorOrigen = new Map<number, number>();
     for (const tx of transacciones) {
       const suma = tx.adicionales.reduce((acc, ad) => acc + fromStored(ad.montoCalculado), 0);
       adicionalesPorOrigen.set(tx.id, suma);
     }
 
-    const rows: any[] = await prisma.$queryRawUnsafe(
-      `SELECT
-         v.lote_id,
-         v.cantidad_disponible,
-         v.moneda_id,
-         v.total_moneda_1 AS costo_moneda_1,
-         v.total_moneda_2 AS costo_moneda_2,
-         COALESCE(hp.precio_cierre, v.precio_compra) AS precio_cierre,
-         t.tasa_bs_usd
-       FROM vw_inventario_totales v
-       LEFT JOIN (
-         SELECT h1.accion_id, h1.precio_cierre
-         FROM historial_precios h1
-         WHERE h1.id = (SELECT MAX(h2.id) FROM historial_precios h2 WHERE h2.accion_id = h1.accion_id)
-       ) hp ON hp.accion_id = v.accion_id
-       LEFT JOIN (
-         SELECT
-           CASE
-             WHEN moneda_origen_id = 2 AND moneda_destino_id = 1 THEN tasa
-             WHEN moneda_origen_id = 1 AND moneda_destino_id = 2 THEN CAST(ROUND(100000000.0 / tasa) AS INTEGER)
-             ELSE NULL
-           END AS tasa_bs_usd
-         FROM tasas_cambio
-         WHERE (moneda_origen_id = 2 AND moneda_destino_id = 1)
-            OR (moneda_origen_id = 1 AND moneda_destino_id = 2)
-         ORDER BY fecha DESC
-         LIMIT 1
-       ) t ON 1 = 1
-       WHERE v.usuario_id = ?`,
-      usuarioId
-    );
+    const items = page.map((r): any | null => {
+      const lote = lotePorId.get(Number(r.lote_id));
+      if (!lote) return null;
 
-    const datosPorLote = new Map<number, any>();
-    for (const r of rows) {
-      datosPorLote.set(Number(r.lote_id), r);
-    }
-
-    return lotes.map((lote) => {
-      const d = datosPorLote.get(lote.id);
-      const precioCierreStored = d ? Number(d.precio_cierre) : null;
-      const tasaBsUsdStored = d && d.tasa_bs_usd != null ? Number(d.tasa_bs_usd) : null;
-
-      const costoBs = d ? fromStored(Number(d.costo_moneda_1)) : null;
-      const costoUsd = d ? fromStored(Number(d.costo_moneda_2)) : null;
-
-      let valorBs: number | null = null;
-      let valorUsd: number | null = null;
-      if (precioCierreStored != null) {
-        const q = lote.cantidad_disponible;
-        if (lote.monedaId === 2 && tasaBsUsdStored != null) {
-          valorBs = fromStored(Math.round((q * precioCierreStored * tasaBsUsdStored) / 10000));
-          valorUsd = fromStored(q * precioCierreStored);
-        } else if (lote.monedaId === 1 && tasaBsUsdStored != null) {
-          valorBs = fromStored(q * precioCierreStored);
-          valorUsd = fromStored(Math.round((q * precioCierreStored * 10000) / tasaBsUsdStored));
-        } else {
-          valorBs = fromStored(q * precioCierreStored);
-          valorUsd = fromStored(q * precioCierreStored);
-        }
-      }
+      const precioCierreStored = r.precio_cierre != null ? Number(r.precio_cierre) : null;
+      const costoBs = r.costo_moneda_1 != null ? fromStored(Number(r.costo_moneda_1)) : null;
+      const costoUsd = r.costo_moneda_2 != null ? fromStored(Number(r.costo_moneda_2)) : null;
+      const valorBs = r.valor_moneda_1 != null ? fromStored(Number(r.valor_moneda_1)) : null;
+      const valorUsd = r.valor_moneda_2 != null ? fromStored(Number(r.valor_moneda_2)) : null;
 
       return {
         id: lote.id,
@@ -303,7 +364,13 @@ export const inventarioService = {
         rendimientoBs: costoBs != null && costoBs > 0 && valorBs != null ? ((valorBs - costoBs) / costoBs) * 100 : null,
         rendimientoUsd: costoUsd != null && costoUsd > 0 && valorUsd != null ? ((valorUsd - costoUsd) / costoUsd) * 100 : null
       };
-    });
+    }).filter((x): x is any => x != null);
+
+    return {
+      items,
+      hasMore: offset + items.length < total,
+      total
+    };
   },
 
   async obtenerTotalesInvertidos(usuarioId: number) {

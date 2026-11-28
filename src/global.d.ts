@@ -23,7 +23,7 @@ export interface IAccionarioAPI {
     crear: (nombre: string) => Promise<any>;
   };
   inventario: {
-    obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
+    obtenerPorUsuario: (usuarioId: number, params?: any) => Promise<{ items: any[]; hasMore: boolean; total: number }>;
     obtenerTotalesInvertidos: (usuarioId: number) => Promise<any>;
     obtenerEmpresasEnCartera: (usuarioId: number) => Promise<number>;
     obtenerTotalAcciones: (usuarioId: number) => Promise<number>;
@@ -32,7 +32,7 @@ export interface IAccionarioAPI {
     eliminarLote: (loteId: number, usuarioId: number) => Promise<any>;
   };
   transacciones: {
-    obtenerPorUsuario: (usuarioId: number) => Promise<any[]>;
+    obtenerPorUsuario: (usuarioId: number, params?: any) => Promise<{ items: any[]; hasMore: boolean; total: number }>;
     registrar: (input: any) => Promise<any>;
     registrarCompras: (input: any) => Promise<any[]>;
     registrarVenta: (input: any) => Promise<any>;

@@ -43,8 +43,8 @@ export function registrarIpcHandlers() {
   });
 
   // --- Inventario / Portafolio ---
-  ipcMain.handle('inventario:obtenerPorUsuario', async (_, usuarioId: number) => {
-    return await inventarioService.obtenerPorUsuario(usuarioId);
+  ipcMain.handle('inventario:obtenerPorUsuario', async (_, usuarioId: number, params?: any) => {
+    return await inventarioService.obtenerPorUsuario(usuarioId, params);
   });
 
   ipcMain.handle('inventario:obtenerTotalesInvertidos', async (_, usuarioId: number) => {
@@ -72,8 +72,8 @@ export function registrarIpcHandlers() {
   });
 
   // --- Transacciones ---
-  ipcMain.handle('transacciones:obtenerPorUsuario', async (_, usuarioId: number) => {
-    return await transaccionesService.obtenerPorUsuario(usuarioId);
+  ipcMain.handle('transacciones:obtenerPorUsuario', async (_, usuarioId: number, params?: any) => {
+    return await transaccionesService.obtenerPorUsuario(usuarioId, params);
   });
 
   ipcMain.handle('transacciones:registrar', async (_, input) => {

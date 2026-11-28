@@ -15,7 +15,7 @@ contextBridge.exposeInMainWorld('api', {
     crear: (nombre: string) => ipcRenderer.invoke('usuarios:crear', nombre)
   },
   inventario: {
-    obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerPorUsuario', usuarioId),
+    obtenerPorUsuario: (usuarioId: number, params?: any) => ipcRenderer.invoke('inventario:obtenerPorUsuario', usuarioId, params),
     obtenerTotalesInvertidos: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerTotalesInvertidos', usuarioId),
     obtenerEmpresasEnCartera: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerEmpresasEnCartera', usuarioId),
     obtenerTotalAcciones: (usuarioId: number) => ipcRenderer.invoke('inventario:obtenerTotalAcciones', usuarioId),
@@ -24,7 +24,7 @@ contextBridge.exposeInMainWorld('api', {
     eliminarLote: (loteId: number, usuarioId: number) => ipcRenderer.invoke('inventario:eliminarLote', { loteId, usuarioId })
   },
   transacciones: {
-    obtenerPorUsuario: (usuarioId: number) => ipcRenderer.invoke('transacciones:obtenerPorUsuario', usuarioId),
+    obtenerPorUsuario: (usuarioId: number, params?: any) => ipcRenderer.invoke('transacciones:obtenerPorUsuario', usuarioId, params),
     registrar: (input: any) => ipcRenderer.invoke('transacciones:registrar', input),
     registrarCompras: (input: any) => ipcRenderer.invoke('transacciones:registrarCompras', input),
     registrarVenta: (input: any) => ipcRenderer.invoke('transacciones:registrarVenta', input),
